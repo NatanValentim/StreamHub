@@ -1,15 +1,17 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 1.0.0 -> 1.1.0
-Modified principles:
-  - I. Desenvolvimento Guiado por Requisitos — regra de localização de código
-    substituída por split front-end (`src/`) / server-side (`server/`).
-Added sections: N/A
+Version change: 1.1.0 -> 1.2.0
+Modified principles: N/A (nenhum princípio existente renomeado ou removido)
+Added sections:
+  - Publicação (Rotina de Publish): modelo de ambientes (develop/homol/prod) e
+    sequência obrigatória de publicação por feature.
 Removed sections: N/A
 Deferred TODOs:
-  - RATIFICATION_DATE: original ratification date unknown; pending confirmation.
-    TODO(RATIFICATION_DATE): confirm original adoption date.
+  - RATIFICATION_DATE: data original de ratificação desconhecida; pendente de confirmação.
+    TODO(RATIFICATION_DATE): confirmar a data original de adoção.
+  - Pipeline de CI/CD e deploy em homol: ainda não há servidor configurado; a rotina
+    prevê a extensão para pipeline + deploy quando a infraestrutura estiver disponível.
 -->
 
 # Hub de Streams Constitution
@@ -85,6 +87,34 @@ requisito associado.
   endpoint novo não tiver teste de integração de caminho feliz.
 - Complexidade adicional introduzida sem justificativa registrada no plano MUST ser recusada.
 
+## Publicação (Rotina de Publish)
+
+O projeto mantém três ambientes, cada um alinhado a um ramo Git dedicado:
+
+- **`develop`** (local): desenvolvimento ativo. É aqui que as features são integradas e validadas
+  localmente antes de qualquer publicação.
+- **`homol`** (remoto): homologação/staging. Recebe apenas o que passou pela rotina de publish e
+  pelos portões de qualidade.
+- **`prod`** (remoto): produção. Recebe apenas o que foi validado em `homol`; nenhum trabalho é feito
+  diretamente em `prod`.
+
+A cada nova feature implementada e aprovada, a **Rotina de Publish** MUST ser executada nesta ordem:
+
+1. **Testes**: rodar a suíte completa (SPA e ProductAPI) — `npm test` e `cd server && npm test` — e
+   exigir que passem (ver Princípio III).
+2. **Commit**: registrar a mudança seguindo o formato de commit do Princípio VII, incluindo o
+   identificador do requisito associado.
+3. **Pull**: sincronizar com o remoto (`git pull`) antes de publicar, para integrar alterações
+   concorrentes.
+4. **Push**: enviar a mudança para o remoto (`git push`).
+
+Quando a pipeline de CI/CD e o servidor de homologação estiverem configurados (ainda pendentes), a
+rotina MUST ser estendida, após o push, com:
+
+5. **Pipeline**: executar a pipeline de CI automaticamente sobre o ramo publicado.
+6. **Deploy em homol**: publicar no ambiente de homologação e validar antes de qualquer promoção a
+   `prod`.
+
 ## Governance
 
 Esta constituição tem precedência sobre as demais práticas do projeto. Emendas MUST ser feitas em
@@ -94,4 +124,4 @@ projeto. A versão segue SemVer: MAJOR para remoção/redefinição incompatíve
 novo princípio ou orientação materialmente ampliada, PATCH para esclarecimentos sem mudança de
 semântica. Todas as revisões de PR e planos MUST verificar conformidade com a versão vigente.
 
-**Version**: 1.1.0 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-12-05
+**Version**: 1.2.0 | **Ratified**: TODO(RATIFICATION_DATE) | **Last Amended**: 2026-12-13
