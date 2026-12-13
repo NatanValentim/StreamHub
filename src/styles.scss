@@ -1,0 +1,14 @@
+// Global styles entry point (Angular CLI). Theme partials live in ./styles/.
+@use './styles/theme';
+@use './styles/typography';
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--sh-surface);
+  color: #e7e9f5;
+}

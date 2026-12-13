@@ -1,0 +1,11 @@
+<mat-toolbar class="app-toolbar">
+  <span class="app-brand">COMUNITY <span class="app-brand-accent">HUB</span></span>
+  <span class="app-spacer"></span>
+  @if (displayName(); as name) {
+    <span class="app-user">Conectado como {{ name }}</span>
+  }
+</mat-toolbar>
+
+<main class="app-content">
+  <router-outlet />
+</main>

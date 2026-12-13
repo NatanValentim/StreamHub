@@ -1,0 +1,13 @@
+# Build & dependency artifacts
+node_modules/
+dist/
+coverage/
+.angular/
+.npm-cache/
+package-lock.json
+
+# Spec-kit / process artifacts (not app source; managed by tooling)
+specs/
+.specify/
+.github/
+.continue/

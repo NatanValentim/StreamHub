@@ -1,0 +1,43 @@
+@use '@angular/material' as mat;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sci-fi brand tokens (R6 / plan.md)
+//   primary   #6C3BF4 (roxo)
+//   secondary #2F6FEB (azul)
+//   tertiary  #17C3B2 (verde-água)
+//   surface   #0E1020 (superfície escura)
+// ─────────────────────────────────────────────────────────────────────────────
+$sh-primary: #6c3bf4;
+$sh-secondary: #2f6feb;
+$sh-tertiary: #17c3b2;
+$sh-surface: #0e1020;
+$sh-surface-raised: #161a33;
+$sh-border: rgba(108, 59, 244, 0.35);
+
+// Material 3 dark theme — violet seed (primary), azure seed (tertiary).
+$streamhub-theme: mat.define-theme(
+  (
+    color: (
+      theme-type: dark,
+      primary: mat.$violet-palette,
+      tertiary: mat.$azure-palette,
+    ),
+    density: (
+      scale: 0,
+    ),
+  )
+);
+
+:root {
+  @include mat.all-component-themes($streamhub-theme);
+
+  // Brand tokens exposed as CSS custom properties for app-wide use.
+  --sh-primary: #{$sh-primary};
+  --sh-secondary: #{$sh-secondary};
+  --sh-tertiary: #{$sh-tertiary};
+  --sh-surface: #{$sh-surface};
+  --sh-surface-raised: #{$sh-surface-raised};
+  --sh-border: #{$sh-border};
+
+  color-scheme: dark;
+}

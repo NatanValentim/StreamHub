@@ -1,0 +1,36 @@
+.app-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid var(--sh-border);
+  background: linear-gradient(90deg, var(--sh-surface) 0%, #171b38 100%);
+  backdrop-filter: blur(8px);
+}
+
+.app-brand {
+  font-family: var(--sh-font-family);
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: #e7e9f5;
+}
+
+.app-brand-accent {
+  color: var(--sh-tertiary);
+  text-shadow: 0 0 14px rgba(23, 195, 178, 0.55);
+}
+
+.app-spacer {
+  flex: 1 1 auto;
+}
+
+.app-user {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: #b8bce0;
+}
+
+.app-content {
+  height: calc(100vh - 64px);
+  overflow: hidden;
+}

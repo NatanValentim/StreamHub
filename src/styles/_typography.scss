@@ -1,0 +1,12 @@
+// Sci-fi typography (R6) — sans-serif stack with clean, legible rendering.
+$sh-font-family: 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+
+:root {
+  --sh-font-family: #{$sh-font-family};
+}
+
+body {
+  font-family: var(--sh-font-family);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
