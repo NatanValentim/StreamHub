@@ -36,9 +36,7 @@ export class ThumbnailPipe implements PipeTransform {
         return THUMBNAIL_PLACEHOLDER;
       }
 
-      return value
-        .replace(/\{width\}/g, String(width))
-        .replace(/\{height\}/g, String(height));
+      return value.replace(/\{width\}/g, String(width)).replace(/\{height\}/g, String(height));
     } catch {
       return THUMBNAIL_PLACEHOLDER;
     }

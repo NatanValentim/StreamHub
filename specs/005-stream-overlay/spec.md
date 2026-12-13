@@ -112,6 +112,7 @@ O espectador pode, em uma live secundária, acionar o botão "Tornar Principal" 
 
 - **FR-010**: O Overlay DEVE oferecer um controle "Toggle Mute" que ativa ou desativa o som daquela stream.
 - **FR-011**: O estado de mudo DEVE ser independente por stream; alterar o som de uma stream NÃO DEVE afetar as demais.
+- **FR-016**: Ao ativar ou desativar o som de uma stream, o player daquela stream NÃO DEVE ser recarregado nem interrompido — a mudança de volume DEVE ser aplicada em tempo real, preservando a reprodução (sem reiniciar/pausar o stream).
 
 **Troca de principal**
 

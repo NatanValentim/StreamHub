@@ -12,6 +12,7 @@ describe('following.service', () => {
         {
           userId: 'u1',
           login: 'shroud',
+          gameName: 'Just Chatting',
           title: 'Ranked',
           viewerCount: 100,
           thumbnailUrl: 'https://img/live.jpg',
@@ -31,6 +32,7 @@ describe('following.service', () => {
         isLive: true,
         title: 'Ranked',
         viewerCount: 100,
+        category: 'Just Chatting',
       },
       {
         login: 'ninja',
@@ -39,6 +41,7 @@ describe('following.service', () => {
         isLive: false,
         title: null,
         viewerCount: null,
+        category: null,
       },
     ]);
   });

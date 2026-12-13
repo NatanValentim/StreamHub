@@ -36,6 +36,7 @@ export interface ChannelDto {
   isLive: boolean;
   title?: string | null;
   viewerCount?: number | null;
+  category?: string | null;
 }
 
 /** `GET /me/following` response body. */
@@ -51,6 +52,7 @@ export interface LiveStatusDto {
   viewerCount?: number | null;
   thumbnailUrl?: string | null;
   chatAvailability?: ChatAvailability | null;
+  category?: string | null;
 }
 
 /** `GET /channels/{login}/chat` response body. */

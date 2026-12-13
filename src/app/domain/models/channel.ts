@@ -13,5 +13,7 @@ export interface Channel {
   /** Only meaningful while live. */
   title: string | null;
   viewerCount: number | null;
+  /** Twitch game/category (`game_name`); null when offline/unavailable (FR-002/FR-003). */
+  category: string | null;
   chatAvailability: ChatAvailability;
 }

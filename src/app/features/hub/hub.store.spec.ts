@@ -171,12 +171,18 @@ describe('HubStore', () => {
       const store = injectStore();
       await store.load(); // main = liveChannel (first live)
 
-      expect(store.trayChannels().map((c) => c.login)).toEqual(['gaules', 'offline-a', 'offline-b']);
+      expect(store.trayChannels().map((c) => c.login)).toEqual([
+        'gaules',
+        'offline-a',
+        'offline-b',
+      ]);
     });
   });
 
   describe('promote() (FR-012/FR-013/FR-015/FR-016)', () => {
-    async function loadedStore(channels: Channel[] = [liveChannel, secondLiveChannel, offlineChannel]) {
+    async function loadedStore(
+      channels: Channel[] = [liveChannel, secondLiveChannel, offlineChannel],
+    ) {
       followingClient.getFollowing.mockReturnValue(of(channels));
       const store = injectStore();
       await store.load();
@@ -477,6 +483,145 @@ describe('HubStore', () => {
 
       expect(store.chat()?.loadError).toBeNull();
       expect(store.chat()?.availability).toBe('available');
+    });
+  });
+
+  describe('overlay (FR-006/FR-008/FR-009)', () => {
+    it('is active by default for every channel', () => {
+      const store = injectStore();
+
+      expect(store.overlayActive('shroud')).toBe(true);
+      expect(store.overlayActive('gaules')).toBe(true);
+    });
+
+    it('toggles the OverLayer per login and preserves independence (FR-009)', () => {
+      const store = injectStore();
+
+      store.toggleOverlay('shroud');
+      expect(store.overlayActive('shroud')).toBe(false);
+      expect(store.overlayActive('gaules')).toBe(true);
+
+      store.toggleOverlay('shroud');
+      expect(store.overlayActive('shroud')).toBe(true);
+      expect(store.overlayActive('gaules')).toBe(true);
+    });
+
+    it('exposes the main OverLayer state via mainOverlayActive (FR-006)', async () => {
+      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
+      const store = injectStore();
+      await store.load();
+
+      expect(store.mainOverlayActive()).toBe(true);
+
+      store.toggleOverlay('shroud');
+      expect(store.mainOverlayActive()).toBe(false);
+    });
+  });
+
+  describe('mute (FR-010/FR-011)', () => {
+    async function loadedStore() {
+      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
+      const store = injectStore();
+      await store.load(); // main = shroud, secondary = gaules
+      return store;
+    }
+
+    it('defaults to an unmuted main and muted secondaries (FR-019)', async () => {
+      const store = await loadedStore();
+
+      expect(store.effectiveMuted('shroud', 'main')).toBe(false);
+      expect(store.effectiveMuted('gaules', 'secondary')).toBe(true);
+    });
+
+    it('toggles mute per login and preserves independence (FR-011)', async () => {
+      const store = await loadedStore();
+
+      store.toggleMute('shroud');
+      expect(store.effectiveMuted('shroud', 'main')).toBe(true);
+      expect(store.effectiveMuted('gaules', 'secondary')).toBe(true);
+
+      store.toggleMute('gaules');
+      expect(store.effectiveMuted('gaules', 'secondary')).toBe(false);
+      expect(store.effectiveMuted('shroud', 'main')).toBe(true);
+
+      store.toggleMute('shroud');
+      expect(store.effectiveMuted('shroud', 'main')).toBe(false);
+    });
+
+    it('records the override per login so it follows the channel (FR-011)', async () => {
+      const store = await loadedStore();
+
+      store.toggleMute('gaules'); // unmute the secondary (override = false)
+
+      expect(store.mutedOverrides().get('gaules')).toBe(false);
+      expect(store.effectiveMuted('gaules', 'secondary')).toBe(false);
+    });
+
+    it('exposes the main mute state via mainMuted (FR-011)', async () => {
+      const store = await loadedStore();
+      expect(store.mainMuted()).toBe(false);
+
+      store.toggleMute('shroud');
+      expect(store.mainMuted()).toBe(true);
+    });
+  });
+
+  describe('swapWithMain (FR-012/FR-013/FR-014/FR-015)', () => {
+    async function loadedStore() {
+      followingClient.getFollowing.mockReturnValue(
+        of([liveChannel, secondLiveChannel, thirdLiveChannel]),
+      );
+      const store = injectStore();
+      await store.load(); // main = shroud, secondaries = [gaules, alanzoka]
+      return store;
+    }
+
+    it('swaps the chosen secondary with the main (FR-013)', async () => {
+      const store = await loadedStore();
+
+      store.swapWithMain('gaules');
+
+      expect(store.mainChannelLogin()).toBe('gaules');
+      expect(store.secondaryLogins()).toEqual(['shroud', 'alanzoka']);
+    });
+
+    it('preserves the other secondary in place (FR-014)', async () => {
+      const store = await loadedStore();
+
+      store.swapWithMain('gaules');
+
+      // alanzoka keeps its login and relative position.
+      expect(store.secondaryLogins()).toEqual(['shroud', 'alanzoka']);
+      expect(store.secondaryLogins()[1]).toBe('alanzoka');
+    });
+
+    it('points the chat at the new main (FR-015)', async () => {
+      const store = await loadedStore();
+
+      store.swapWithMain('gaules');
+
+      expect(store.chatChannel()?.login).toBe('gaules');
+      expect(store.chat()?.channelLogin).toBe('gaules');
+    });
+
+    it('is a no-op while the main is offline (FR-013/edge case)', async () => {
+      const store = await loadedStore();
+      store.onChannelWentOffline(); // shroud offline + held
+
+      store.swapWithMain('gaules');
+
+      expect(store.mainChannelLogin()).toBe('shroud');
+      expect(store.secondaryLogins()).toEqual(['gaules', 'alanzoka']);
+    });
+
+    it('preserves a mute override across the swap (FR-011/FR-014)', async () => {
+      const store = await loadedStore();
+      store.toggleMute('gaules'); // unmute the secondary (override = false)
+
+      store.swapWithMain('gaules');
+
+      expect(store.effectiveMuted('gaules', 'main')).toBe(false);
+      expect(store.effectiveMuted('shroud', 'secondary')).toBe(true);
     });
   });
 });

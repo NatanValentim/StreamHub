@@ -34,6 +34,9 @@ describe('HubPage (US3 wiring)', () => {
   const refresh = jest.fn();
   const promote = jest.fn();
   const retryChat = jest.fn();
+  const toggleOverlay = jest.fn();
+  const toggleMute = jest.fn();
+  const swapWithMain = jest.fn();
   const mainChannel = signal<Channel | null>(liveChannel);
   const trayChannels = signal<Channel[]>([]);
   const trayState = signal<TrayState>('ready');
@@ -41,6 +44,11 @@ describe('HubPage (US3 wiring)', () => {
   const chatChannel = signal<Channel | null>(liveChannel);
   const chatAvailability = signal<ChatAvailability>('available');
   const chatError = signal<AppError | null>(null);
+  const mainOverlayActive = signal(true);
+  const overlayDisabled = signal<ReadonlySet<string>>(new Set());
+  const mainMuted = signal(false);
+  const mutedOverrides = signal<ReadonlyMap<string, boolean>>(new Map());
+  const mainIsLive = signal(true);
 
   function create() {
     TestBed.configureTestingModule({
@@ -56,12 +64,20 @@ describe('HubPage (US3 wiring)', () => {
             chatChannel: chatChannel.asReadonly(),
             chatAvailability: chatAvailability.asReadonly(),
             chatError: chatError.asReadonly(),
+            mainOverlayActive: mainOverlayActive.asReadonly(),
+            overlayDisabled: overlayDisabled.asReadonly(),
+            mainMuted: mainMuted.asReadonly(),
+            mutedOverrides: mutedOverrides.asReadonly(),
+            mainIsLive: mainIsLive.asReadonly(),
             load,
             startAutoRefresh,
             stopAutoRefresh,
             refresh,
             promote,
             retryChat,
+            toggleOverlay,
+            toggleMute,
+            swapWithMain,
           },
         },
       ],
@@ -84,6 +100,9 @@ describe('HubPage (US3 wiring)', () => {
     refresh.mockReset();
     promote.mockReset();
     retryChat.mockReset();
+    toggleOverlay.mockReset();
+    toggleMute.mockReset();
+    swapWithMain.mockReset();
     mainChannel.set(liveChannel);
     trayChannels.set([]);
     trayState.set('ready');
@@ -91,6 +110,11 @@ describe('HubPage (US3 wiring)', () => {
     chatChannel.set(liveChannel);
     chatAvailability.set('available');
     chatError.set(null);
+    mainOverlayActive.set(true);
+    overlayDisabled.set(new Set());
+    mainMuted.set(false);
+    mutedOverrides.set(new Map());
+    mainIsLive.set(true);
   });
 
   it('loads the hub data and starts auto-refresh on init (T043/T051)', () => {
@@ -135,7 +159,9 @@ describe('HubPage (US3 wiring)', () => {
   it('triggers a manual refresh when the tray asks to retry (FR-010)', () => {
     trayState.set('unavailable');
     const fixture = create();
-    const button = fixture.nativeElement.querySelector('app-channel-tray button') as HTMLButtonElement;
+    const button = fixture.nativeElement.querySelector(
+      'app-channel-tray button',
+    ) as HTMLButtonElement;
 
     button.click();
 
@@ -158,7 +184,9 @@ describe('HubPage (US3 wiring)', () => {
     trayState.set('ready');
     const fixture = create();
 
-    const button = fixture.nativeElement.querySelector('app-channel-card button') as HTMLButtonElement;
+    const button = fixture.nativeElement.querySelector(
+      'app-channel-card button',
+    ) as HTMLButtonElement;
 
     expect(button.disabled).toBe(true);
     expect(promote).not.toHaveBeenCalled();

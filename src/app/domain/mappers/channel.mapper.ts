@@ -18,6 +18,7 @@ export function mapChannelDto(dto: ChannelDto): Channel {
     liveStatus: dto.isLive ? 'live' : 'offline',
     title: dto.title ?? null,
     viewerCount: dto.viewerCount ?? null,
+    category: dto.category ?? null,
     chatAvailability: DEFAULT_CHAT_AVAILABILITY,
   };
 }
@@ -38,6 +39,7 @@ export function mapLiveStatusDto(dto: LiveStatusDto, current?: Channel): LiveSta
     title: dto.title ?? null,
     viewerCount: dto.viewerCount ?? null,
     thumbnailUrl: dto.thumbnailUrl ?? current?.thumbnailUrl ?? null,
+    category: dto.category ?? current?.category ?? null,
     chatAvailability:
       dto.chatAvailability ?? current?.chatAvailability ?? DEFAULT_CHAT_AVAILABILITY,
   };

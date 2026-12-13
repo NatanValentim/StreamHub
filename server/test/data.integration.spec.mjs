@@ -14,17 +14,16 @@ const fakeTwitchClient = {
   getFollowedChannels: jest
     .fn()
     .mockResolvedValue([{ id: 'u1', login: 'shroud', displayName: 'Shroud' }]),
-  getStreams: jest
-    .fn()
-    .mockResolvedValue([
-      {
-        userId: 'u1',
-        login: 'shroud',
-        title: 'Ranked',
-        viewerCount: 100,
-        thumbnailUrl: 'https://img/live.jpg',
-      },
-    ]),
+  getStreams: jest.fn().mockResolvedValue([
+    {
+      userId: 'u1',
+      login: 'shroud',
+      title: 'Ranked',
+      gameName: 'Just Chatting',
+      viewerCount: 100,
+      thumbnailUrl: 'https://img/live.jpg',
+    },
+  ]),
   getUsersByLogin: jest.fn().mockResolvedValue([{ id: 'u1', login: 'shroud' }]),
   getChatSettings: jest.fn().mockResolvedValue({ broadcaster_id: 'u1' }),
   validateToken: jest.fn().mockResolvedValue(true),
@@ -100,6 +99,7 @@ describe('data endpoints (integration)', () => {
         thumbnailUrl: 'https://img/live.jpg',
         isLive: true,
         title: 'Ranked',
+        category: 'Just Chatting',
         viewerCount: 100,
       },
     ]);
@@ -117,6 +117,7 @@ describe('data endpoints (integration)', () => {
       login: 'shroud',
       isLive: true,
       title: 'Ranked',
+      category: 'Just Chatting',
       viewerCount: 100,
       thumbnailUrl: 'https://img/live.jpg',
     });

@@ -47,6 +47,7 @@ describe('FollowingClient', () => {
       thumbnailUrl: 'https://static-cdn.test/shroud.jpg',
       liveStatus: 'live',
       title: 'Ranked',
+      category: 'Just Chatting',
       viewerCount: 12345,
       chatAvailability: 'available',
     });
@@ -56,6 +57,7 @@ describe('FollowingClient', () => {
       thumbnailUrl: null,
       liveStatus: 'offline',
       title: null,
+      category: null,
       viewerCount: null,
       chatAvailability: 'available',
     });
@@ -72,6 +74,7 @@ describe('FollowingClient', () => {
       login: 'shroud',
       liveStatus: 'live',
       title: 'Ranked',
+      category: 'Just Chatting',
       viewerCount: 12345,
       thumbnailUrl: 'https://static-cdn.test/shroud.jpg',
       chatAvailability: 'available',
@@ -89,6 +92,7 @@ describe('FollowingClient', () => {
       login: 'ninja',
       liveStatus: 'offline',
       title: null,
+      category: null,
       viewerCount: null,
       thumbnailUrl: null,
       chatAvailability: 'unavailable',

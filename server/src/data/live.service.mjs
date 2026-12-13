@@ -8,7 +8,14 @@ export function createLiveService({ twitchClient }) {
     const stream = streams[0];
 
     if (!stream) {
-      return { login, isLive: false, title: null, viewerCount: null, thumbnailUrl: null };
+      return {
+        login,
+        isLive: false,
+        title: null,
+        viewerCount: null,
+        thumbnailUrl: null,
+        category: null,
+      };
     }
 
     return {
@@ -17,6 +24,7 @@ export function createLiveService({ twitchClient }) {
       title: stream.title,
       viewerCount: stream.viewerCount,
       thumbnailUrl: stream.thumbnailUrl,
+      category: stream.gameName,
     };
   }
 

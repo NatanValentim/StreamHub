@@ -18,10 +18,12 @@ de posição com a principal, sem interromper a outra secundária).
    streams; hoje esse campo é descartado no `TwitchClient`. A feature o propaga do servidor
    (`server/src/data`) até o modelo `Channel` do client (`src/app`), tocando contrato, DTOs e mapper.
 2. **Overlay (novo componente)** — `StreamOverlayComponent` encapsula header + player + OverLayer +
-   controles; `main-stream` e `secondary-streams` passam a renderizá-lo.
+   controles; `main-stream` e `secondary-streams` passam a renderizá-lo. O player usa o **Interactive
+   Frame** da Twitch (`Twitch.Embed`), carregado com `autoplay: true`.
 3. **Estado por stream no `HubStore`** — mudo e OverLayer viram estado **por canal (login)** (sobrevive
    à troca e ao refresh); a troca "Tornar Principal" vira operação dirigida no store que preserva a
-   outra secundária (FR-014).
+   outra secundária (FR-014). O mudo é aplicado **sem recarregar o player** via `player.setMuted()`
+   (API JS do Interactive Frame).
 
 A mudança é majoritariamente frontend (`src/`), com um delta pontual no backend (`server/`) para
 expor `category` no contrato da ProductAPI (Constituição I: front em `src/`, server-side em `server/`).
@@ -33,7 +35,8 @@ Node.js (server-side ESM).
 
 **Primary Dependencies**: `@angular/core` (standalone, signals, `@for`/`@if`), `@angular/material`
 (`mat-icon-button`, `matTooltip`, `mat-icon`), `@angular/common/http`. Server: `node:http` + client
-Twitch Helix existente. **Nenhuma dependência nova**.
+Twitch Helix existente. Player via **Twitch Interactive Frame** (script CDN
+`https://player.twitch.tv/js/embed/v1.js`, carregado em runtime — **não** é dependência npm nova).
 
 **Storage**: N/A — estado em memória via signals; nenhuma persistência nova (SQLite do servidor
 permanece intocado, só sessão/catálogo já existentes).
@@ -45,9 +48,9 @@ permanece intocado, só sessão/catálogo já existentes).
 
 **Project Type**: Aplicação web (SPA Angular + servidor Node/ProductAPI).
 
-**Performance Goals**: header atualizado a cada 2 minutos **sem re-embed** dos players (FR-004); troca
-"Tornar Principal" refletida de imediato **sem interromper a outra secundária** (FR-014); sem
-recarregamento de página.
+**Performance Goals**: header atualizado a cada 2 minutos **sem re-embed** dos players (FR-004); mudo
+alternado **sem recarregar o player** (via `player.setMuted()`); troca "Tornar Principal" refletida de
+imediato **sem interromper a outra secundária** (FR-014); sem recarregamento de página.
 
 **Constraints**: categoria/espectadores indisponíveis → marcador "—" sem quebrar layout (FR-003);
 estado por stream independente (FR-009/FR-011); OverLayer cobre apenas a área de vídeo, header
@@ -67,7 +70,7 @@ Constituição vigente: [`.specify/memory/constitution.md`](../../.specify/memor
 | **I. Desenvolvimento guiado por requisitos** — código só em `src/` (front) e `server/` (server-side), rastreável a RF | Front em `src/app/features/hub/…` e modelos/mappers em `src/app/domain/…`; delta de `category` em `server/src/data/…`. Cada mudança referencia FR de origem (FR-001…FR-015). | PASS |
 | **II. Arquitetura em camadas** — regra de negócio em serviço, não em componente/client | Troca "Tornar Principal" (FR-012/FR-013), mudo e OverLayer por login (FR-008/FR-011) vivem no `HubStore`; mapeamento de `category` no mapper; componentes permanecem presentation-only. | PASS |
 | **III. Testes como portão** — regra de negócio com teste unitário | Testes Jest para `HubStore` (swap preservando a outra secundária, FR-014; mudo/OverLayer por login), para `following/live.service` e `channel.mapper` (FR-002/FR-004) e para o `StreamOverlayComponent` (header e controles). | PASS |
-| **IV. Disciplina de dependências** — dependência nova exige justificativa | Nenhuma dependência nova; reutiliza Angular Material (ícone + tooltip) já presente. | PASS |
+| **IV. Disciplina de dependências** — dependência nova exige justificativa | Nenhuma dependência npm nova; reutiliza Angular Material já presente. O Interactive Frame é o SDK de embed da Twitch carregado por script CDN (o projeto já depende de `player.twitch.tv` via iframe hoje) — não entra em `package.json`. | PASS |
 | **V. Persistência em SQLite** | **N/A ao escopo**: nenhuma persistência nova; `server/data` (SQLite) não muda. | PASS (escopo) |
 | **VI. Stack padronizada Angular 22 + Node + Jest** | Angular 22 + Node + Jest, sem introdução de outra stack. | PASS |
 | **VII. Convenções/idioma** — nomes em inglês, mensagens em pt-BR, commit `tipo(escopo) [req]` | Nomes de classes/arquivos em inglês; hintbox/tooltips e rótulos em pt-BR ("Ativar/Desativar OverLayer", "Ativar/Desativar som", "Tornar principal"); commits com identificador FR. | PASS |
@@ -76,9 +79,9 @@ Constituição vigente: [`.specify/memory/constitution.md`](../../.specify/memor
 
 **Re-check pós-design (Fase 1)**: PASS. As decisões de `research.md` (propagar `category` no contrato
 existente sem nova chamada de API; Overlay como componente único reutilizado por main/secondary; mudo e
-OverLayer como estado por login no `HubStore`; troca dirigida com `track by login`) mantêm regra de
-negócio na camada de serviço, não introduzem dependência nova e permanecem em `src/` + delta em
-`server/`.
+OverLayer como estado por login no `HubStore`; mudo via `player.setMuted()` **sem re-embed** — Interactive
+Frame; troca dirigida com `track by login`) mantêm regra de negócio na camada de serviço, não introduzem
+dependência npm nova e permanecem em `src/` + delta em `server/`.
 
 ## Project Structure
 
@@ -116,7 +119,7 @@ src/
 │   │   │   └── stream-overlay.component.ts  # NOVO: header + player + OverLayer + botões (FR-001…FR-012)
 │   │   ├── main-stream/main-stream.component.ts       # refactor: usa StreamOverlay (role main)
 │   │   └── secondary-streams/secondary-streams.component.ts # refactor: loop de StreamOverlay (role secondary)
-│   └── shared/util/twitch-embed.ts        # (sem mudança de assinatura; muted dinâmico por stream)
+│   └── shared/util/twitch-embed.ts        # helper Interactive Frame: carrega o script + instancia Twitch.Embed + setMuted()
 
 server/
 ├── src/

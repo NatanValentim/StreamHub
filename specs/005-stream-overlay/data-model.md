@@ -51,7 +51,8 @@ overlayActive(login)        = !overlayDisabled.has(login)                       
 **Operações** (testáveis no store):
 - `toggleMute(login)` — alterna o `effectiveMuted` do login e grava o override.
 - `toggleOverlay(login)` — adiciona/remove o login em `overlayDisabled`.
-- Ambos são **por sessão** (não persistidos) e **não tocam** o iframe além do `src` derivado.
+- Ambos são **por sessão** (não persistidos). O `toggleMute` reflete no player via `player.setMuted()`
+  **sem re-embed** (R4/R7); o `toggleOverlay` é puramente CSS (`pointer-events`).
 
 **Justificativa de localização**: o estado precisa seguir o **canal** quando ele muda de slot na troca;
 portanto vive no `HubStore` (fonte única de estado, Constituição II/III), não no componente.
@@ -74,7 +75,8 @@ swapWithMain(secondaryLogin):
 
 **Invariantes**:
 - Não chamar `assignSecondaries` (reordenaria/re-embeddaria a outra secundária → viola FR-014).
-- `track by login` no loop de secundárias preserva o DOM/iframe da outra secundária.
+- `track by login` no loop de secundárias preserva o DOM/player (instância do Interactive Frame) da
+  outra secundária.
 - Após a troca, mudo/qualidade seguem o **papel** (novo main sem mudo/default; antigo main vira
   secundária → 360p e mudo, salvo override explícito do usuário).
 - `lockedMainLogin` (principal offline) bloqueia a troca (botão desabilitado — edge case).
@@ -91,12 +93,18 @@ swapWithMain(secondaryLogin):
 | `overlayActive` | `boolean` (vindo do store) |
 | outputs | `toggleOverlay`, `toggleMute`, `makePrimary` (só `secondary`) |
 
+**Player (Interactive Frame — R7)**:
+- Instância `Twitch.Embed` criada por `channel.login` + `role`, com `autoplay: true`, `muted` inicial
+  por papel (principal `false`, secundária `true`) e `parent` do hostname.
+- O componente guarda a referência do player e aplica mudanças **sem re-embed**:
+  - `muted` → `player.setMuted(muted)` (R4).
+  - qualidade da secundária → `player.setQuality('360p')` (FR-019).
+  - `Twitch.Player.READY` antes de `setMuted`/`setQuality`.
+
 **Derivações internas (sem re-embed indevido — R3)**:
-- `playerSrc = twitchPlayerEmbedUrl(channel.login, parent, { muted, quality })` onde
-  `quality = role === 'secondary' ? '360p' : 'default'`.
 - `header = displayName + ', ' + (category ?? '—') + ' - ' + (viewerCount ?? '—')`.
-- `src` do iframe é função **apenas** de `(login, muted, role)` — `viewerCount`/`category`/
-  `displayName` não alteram o iframe.
+- O player é função **apenas** de `(login, role)` — `viewerCount`/`category`/`displayName` não recriam
+  o player; `muted` muta via `setMuted()` (não recria).
 
 **Camada OverLayer**: elemento posicionado sobre a área de vídeo; `pointer-events: auto` quando
 `overlayActive`, `pointer-events: none` quando não; **não** cobre o header.

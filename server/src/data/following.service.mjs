@@ -26,6 +26,7 @@ export function createFollowingService({ twitchClient }) {
         isLive: Boolean(stream),
         title: stream?.title ?? null,
         viewerCount: stream?.viewerCount ?? null,
+        category: stream?.gameName ?? null,
       };
     });
   }

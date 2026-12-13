@@ -16,7 +16,8 @@ describe('ThumbnailPipe', () => {
   });
 
   it('substitutes {width}/{height} with 160×90 by default (FR-010)', () => {
-    const template = 'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-{width}x{height}.jpg';
+    const template =
+      'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-{width}x{height}.jpg';
 
     expect(pipe.transform(template)).toBe(
       'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-160x90.jpg',
@@ -24,7 +25,8 @@ describe('ThumbnailPipe', () => {
   });
 
   it('accepts custom dimensions (FR-010)', () => {
-    const template = 'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-{width}x{height}.jpg';
+    const template =
+      'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-{width}x{height}.jpg';
 
     expect(pipe.transform(template, 320, 180)).toBe(
       'https://static-cdn.jtvnw.net/previews-ttv/live_user_shroud-320x180.jpg',

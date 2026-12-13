@@ -49,6 +49,10 @@ export class HubStore {
   private readonly secondaryLoginsState = signal<string[]>([]);
   /** Single chat panel that follows the main stream (FR-022/FR-023). */
   private readonly chatState = signal<ChatState | null>(null);
+  /** Logins with the OverLayer disabled (clickable); absence means active (FR-006). */
+  private readonly overlayDisabledState = signal<Set<string>>(new Set());
+  /** Explicit mute overrides per login; absence means the role default (FR-011). */
+  private readonly mutedOverridesState = signal<Map<string, boolean>>(new Map());
 
   private autoRefreshSubscription: Subscription | null = null;
   private refreshing = false;
@@ -69,11 +73,16 @@ export class HubStore {
   readonly secondaryLogins = this.secondaryLoginsState.asReadonly();
   /** The single chat panel state that follows the main stream (FR-022/FR-023). */
   readonly chat = this.chatState.asReadonly();
+  /** Logins with the OverLayer disabled (clickable); absence means active (FR-006). */
+  readonly overlayDisabled = this.overlayDisabledState.asReadonly();
+  /** Explicit mute overrides per login; absence means the role default (FR-011). */
+  readonly mutedOverrides = this.mutedOverridesState.asReadonly();
 
   /** The single main channel derived from `mainChannelLogin` (FR-012). */
   readonly mainChannel = computed<Channel | null>(
     () =>
-      this.channelsState().find((channel) => channel.login === this.mainChannelLoginState()) ?? null,
+      this.channelsState().find((channel) => channel.login === this.mainChannelLoginState()) ??
+      null,
   );
 
   /** True while there is at least one followed channel (FR-009). */
@@ -103,6 +112,21 @@ export class HubStore {
 
   /** Load failure of the current chat panel, if any (FR-025/CE10). */
   readonly chatError = computed<AppError | null>(() => this.chatState()?.loadError ?? null);
+
+  /** Effective OverLayer state of the current main (active when no main — FR-006). */
+  readonly mainOverlayActive = computed<boolean>(() => {
+    const main = this.mainChannel();
+    return main === null ? true : this.overlayActive(main.login);
+  });
+
+  /** Effective muted state of the current main (unmuted by default — FR-011). */
+  readonly mainMuted = computed<boolean>(() => {
+    const main = this.mainChannel();
+    return main === null ? false : this.effectiveMuted(main.login, 'main');
+  });
+
+  /** True while the current main is live (enables "Tornar principal" — FR-012/FR-013). */
+  readonly mainIsLive = computed<boolean>(() => this.mainChannel()?.liveStatus === 'live');
 
   /**
    * Initial load of the followed channels (FR-004). Delegates to
@@ -262,6 +286,76 @@ export class HubStore {
     if (main !== null) {
       this.loadChat(main.login);
     }
+  }
+
+  /** True while a channel's OverLayer blocks clicks (default active — FR-006). */
+  overlayActive(login: string): boolean {
+    return !this.overlayDisabledState().has(login);
+  }
+
+  /** Toggles the click-blocking OverLayer for a channel (FR-006/FR-009). */
+  toggleOverlay(login: string): void {
+    this.overlayDisabledState.update((disabled) => {
+      const next = new Set(disabled);
+      if (next.has(login)) {
+        next.delete(login);
+      } else {
+        next.add(login);
+      }
+      return next;
+    });
+  }
+
+  /** Resolves the current slot of a login (main or secondary). */
+  private roleFor(login: string): 'main' | 'secondary' {
+    return login === this.mainChannelLoginState() ? 'main' : 'secondary';
+  }
+
+  /** Effective muted for a channel: explicit override, else role default (FR-011). */
+  effectiveMuted(login: string, role: 'main' | 'secondary'): boolean {
+    return this.mutedOverridesState().get(login) ?? role === 'secondary';
+  }
+
+  /** Toggles the mute for a channel and records the override (FR-010/FR-011). */
+  toggleMute(login: string): void {
+    const role = this.roleFor(login);
+    const next = !this.effectiveMuted(login, role);
+    this.mutedOverridesState.update((overrides) => {
+      const copy = new Map(overrides);
+      copy.set(login, next);
+      return copy;
+    });
+  }
+
+  /**
+   * Swaps a live secondary into the main slot (FR-012/FR-013/FR-014/FR-015).
+   * The untouched secondary keeps its login (and therefore its iframe) in place,
+   * and the chat follows the new main. No-op while the main is offline/held.
+   */
+  swapWithMain(secondaryLogin: string): void {
+    const mainLogin = this.mainChannelLoginState();
+    if (mainLogin === null) {
+      return;
+    }
+    const main = this.channelsState().find((channel) => channel.login === mainLogin);
+    if (main === undefined || main.liveStatus !== 'live') {
+      return;
+    }
+
+    const secondaries = this.secondaryLoginsState();
+    const index = secondaries.indexOf(secondaryLogin);
+    if (index === -1) {
+      return;
+    }
+
+    this.mainChannelLoginState.set(secondaryLogin);
+    this.lockedMainLoginState.set(null); // the new main is live
+
+    const next = [...secondaries];
+    next[index] = mainLogin;
+    this.secondaryLoginsState.set(next);
+
+    this.syncChat();
   }
 
   /**

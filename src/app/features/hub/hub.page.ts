@@ -33,8 +33,22 @@ import { SecondaryStreamsComponent } from './secondary-streams/secondary-streams
           (retry)="onRetry()"
         />
         <main class="hub-main">
-          <app-main-stream [channel]="hubStore.mainChannel()" />
-          <app-secondary-streams [channels]="hubStore.secondaryChannels()" />
+          <app-main-stream
+            [channel]="hubStore.mainChannel()"
+            [muted]="hubStore.mainMuted()"
+            [overlayActive]="hubStore.mainOverlayActive()"
+            (toggleOverlay)="onToggleOverlayMain()"
+            (toggleMute)="onToggleMuteMain()"
+          />
+          <app-secondary-streams
+            [channels]="hubStore.secondaryChannels()"
+            [mutedOverrides]="hubStore.mutedOverrides()"
+            [overlayDisabled]="hubStore.overlayDisabled()"
+            [makePrimaryDisabled]="!hubStore.mainIsLive()"
+            (toggleOverlay)="hubStore.toggleOverlay($event)"
+            (toggleMute)="hubStore.toggleMute($event)"
+            (makePrimary)="hubStore.swapWithMain($event)"
+          />
         </main>
         <app-live-chat
           class="hub-chat"
@@ -123,6 +137,22 @@ export class HubPage implements OnInit, OnDestroy {
   /** Promotes the clicked tray channel to the main stream (FR-014). */
   onPromote(login: string): void {
     this.hubStore.promote(login);
+  }
+
+  /** Toggles the main stream's OverLayer (FR-006). */
+  onToggleOverlayMain(): void {
+    const main = this.hubStore.mainChannel();
+    if (main !== null) {
+      this.hubStore.toggleOverlay(main.login);
+    }
+  }
+
+  /** Toggles the main stream's audio (FR-010). */
+  onToggleMuteMain(): void {
+    const main = this.hubStore.mainChannel();
+    if (main !== null) {
+      this.hubStore.toggleMute(main.login);
+    }
   }
 
   /** Manual retry after the tray becomes unavailable (FR-010). */

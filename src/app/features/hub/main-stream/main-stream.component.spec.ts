@@ -9,6 +9,7 @@ const liveChannel: Channel = {
   liveStatus: 'live',
   title: 'Ranked',
   viewerCount: 12345,
+  category: 'Just Chatting',
   chatAvailability: 'available',
 };
 
@@ -24,14 +25,10 @@ describe('MainStreamComponent', () => {
     return fixture;
   }
 
-  it('renders the official Twitch player iframe for a live channel (FR-011)', () => {
+  it('renders the stream overlay for a live channel (FR-011)', () => {
     const fixture = create(liveChannel);
-    const iframe = fixture.nativeElement.querySelector('iframe') as HTMLIFrameElement | null;
 
-    expect(iframe).not.toBeNull();
-    expect(iframe?.getAttribute('src')).toContain('player.twitch.tv');
-    expect(iframe?.getAttribute('src')).toContain('channel=shroud');
-    expect(iframe?.getAttribute('title')).toContain('shroud');
+    expect(fixture.nativeElement.querySelector('app-stream-overlay')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('app-status-placeholder')).toBeNull();
   });
 
@@ -39,7 +36,7 @@ describe('MainStreamComponent', () => {
     const fixture = create(liveChannel, true);
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-stream-overlay')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-status-placeholder')).not.toBeNull();
     expect(element.textContent).toContain('Canal offline');
   });
@@ -48,14 +45,14 @@ describe('MainStreamComponent', () => {
     const fixture = create(offlineChannel);
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-stream-overlay')).toBeNull();
     expect(element.textContent).toContain('Canal offline');
   });
 
   it('renders nothing when there is no channel and no offline flag', () => {
     const fixture = create(null);
 
-    expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-stream-overlay')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-status-placeholder')).toBeNull();
   });
 });

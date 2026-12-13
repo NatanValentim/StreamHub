@@ -8,6 +8,7 @@ describe('live.service', () => {
         {
           userId: 'u1',
           login: 'shroud',
+          gameName: 'Just Chatting',
           title: 'Ranked',
           viewerCount: 100,
           thumbnailUrl: 'https://img/live.jpg',
@@ -25,6 +26,7 @@ describe('live.service', () => {
       title: 'Ranked',
       viewerCount: 100,
       thumbnailUrl: 'https://img/live.jpg',
+      category: 'Just Chatting',
     });
   });
 
@@ -40,6 +42,7 @@ describe('live.service', () => {
       title: null,
       viewerCount: null,
       thumbnailUrl: null,
+      category: null,
     });
   });
 });

@@ -28,7 +28,9 @@ function makeChannel(login: string, live = true): Channel {
   return {
     login,
     displayName: login,
-    thumbnailUrl: live ? `https://static-cdn.jtvnw.net/previews-ttv/live_user_${login}-{width}x{height}.jpg` : null,
+    thumbnailUrl: live
+      ? `https://static-cdn.jtvnw.net/previews-ttv/live_user_${login}-{width}x{height}.jpg`
+      : null,
     liveStatus: live ? 'live' : 'offline',
     title: null,
     viewerCount: null,

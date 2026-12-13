@@ -33,8 +33,12 @@ a adição de `category` (ver [`product-api.md`](./product-api.md)).
 - `overlayActive === true` → intercepta cliques (`pointer-events: auto`); `false` → `pointer-events:
   none` (player interagível).
 
-**Player**: iframe Twitch; `src` depende só de `(channel.login, muted, role)` — mudanças em
-`category`/`viewerCount`/`displayName` **não** re-embem o player (FR-004).
+**Player (Interactive Frame — FR-001/FR-004/FR-010/FR-011)**:
+- Instância `Twitch.Embed` por Overlay (`channel.login` + `parent`), carregada com `autoplay: true` e
+  `muted` inicial por papel: principal `false`, secundária `true`.
+- Mudo alternado **sem recarregar o player** via `player.setMuted(muted)` (a instância é preservada).
+- Qualidade 360p nas secundárias via `player.setQuality('360p')`; chamadas após `Twitch.Player.READY`.
+- Mudanças em `category`/`viewerCount`/`displayName` **não** recriam o player (FR-004).
 
 **Acessibilidade**: `aria-label` descrevendo a stream (ex.: "Stream — Nasa"); botões com tooltip e
 rótulo acessível.

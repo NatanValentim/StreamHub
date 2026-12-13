@@ -157,6 +157,7 @@ export function createTwitchClient({
     return (data.data ?? []).map((s) => ({
       userId: s.user_id,
       login: s.user_login,
+      gameName: s.game_name,
       title: s.title,
       viewerCount: s.viewer_count,
       thumbnailUrl: s.thumbnail_url,

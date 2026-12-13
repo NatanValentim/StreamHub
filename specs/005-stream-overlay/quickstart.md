@@ -59,10 +59,13 @@ ProductAPI; `REFRESH_INTERVAL_MS` (default 120000) opcional para acelerar a vali
 ### US3 — Toggle Mute (FR-010/FR-011)
 
 1. Com som ativo na principal, acionar "Toggle Mute".
-   - **Esperado**: o som daquela stream desliga (as demais não mudam).
+   - **Esperado**: o som daquela stream desliga (as demais não mudam) **sem recarregar/piscar o player**
+     — a reprodução continua ininterrupta.
 2. Acionar novamente.
-   - **Esperado**: o som volta naquela stream.
+   - **Esperado**: o som volta naquela stream, novamente **sem recarregar o player**.
 3. Desmutar uma secundária e confirmar que o áudio da principal permanece independente.
+4. Confirmar que a principal inicia com som (`muted: false`) e cada secundária inicia muda
+   (`muted: true`), ambas com `autoplay` (a reprodução começa sozinha).
 
 ### US4 — Tornar Principal (FR-012…FR-015)
 
@@ -93,7 +96,8 @@ cd server && npm test    # testes do servidor
   segue a nova principal (FR-015).
 - `stream-overlay.component.spec.ts` — header `Nome, Categoria - Espectadores` (FR-002); "—" para
   ausentes (FR-003); OverLayer bloqueia/libera clique (FR-006/FR-007); "Tornar Principal" só em
-  `secondary` (FR-012); mudança de `viewerCount`/`category` **não** altera o `src` do iframe (FR-004).
+  `secondary` (FR-012); mudança de `viewerCount`/`category` **não recria** o player (FR-004); alternar
+  `muted` chama `player.setMuted()` **sem recriar** o `Twitch.Embed` (FR-010/FR-011).
 
 Saída esperada: suítes Jest **verde**.
 

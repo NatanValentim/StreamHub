@@ -39,6 +39,7 @@ export const followingDtoFixture: FollowingDto = {
       thumbnailUrl: 'https://static-cdn.test/shroud.jpg',
       isLive: true,
       title: 'Ranked',
+      category: 'Just Chatting',
       viewerCount: 12345,
     },
     {
@@ -47,6 +48,7 @@ export const followingDtoFixture: FollowingDto = {
       thumbnailUrl: 'https://static-cdn.test/gaules.jpg',
       isLive: true,
       title: 'CS2 — Major',
+      category: 'Counter-Strike',
       viewerCount: 54321,
     },
     {
@@ -55,6 +57,7 @@ export const followingDtoFixture: FollowingDto = {
       thumbnailUrl: null,
       isLive: false,
       title: null,
+      category: null,
       viewerCount: null,
     },
   ],
@@ -70,16 +73,92 @@ export const emptyFollowingDtoFixture: FollowingDto = { channels: [] };
  */
 export const manyFollowingDtoFixture: FollowingDto = {
   channels: [
-    { login: 'off-1', displayName: 'Off 1', thumbnailUrl: null, isLive: false, title: null, viewerCount: null },
-    { login: 'live-1', displayName: 'Live 1', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-1-{width}x{height}.jpg', isLive: true, title: 'T1', viewerCount: 1 },
-    { login: 'off-2', displayName: 'Off 2', thumbnailUrl: null, isLive: false, title: null, viewerCount: null },
-    { login: 'live-2', displayName: 'Live 2', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-2-{width}x{height}.jpg', isLive: true, title: 'T2', viewerCount: 2 },
-    { login: 'live-3', displayName: 'Live 3', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-3-{width}x{height}.jpg', isLive: true, title: 'T3', viewerCount: 3 },
-    { login: 'off-3', displayName: 'Off 3', thumbnailUrl: null, isLive: false, title: null, viewerCount: null },
-    { login: 'live-4', displayName: 'Live 4', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-4-{width}x{height}.jpg', isLive: true, title: 'T4', viewerCount: 4 },
-    { login: 'live-5', displayName: 'Live 5', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-5-{width}x{height}.jpg', isLive: true, title: 'T5', viewerCount: 5 },
-    { login: 'off-4', displayName: 'Off 4', thumbnailUrl: null, isLive: false, title: null, viewerCount: null },
-    { login: 'live-6', displayName: 'Live 6', thumbnailUrl: 'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-6-{width}x{height}.jpg', isLive: true, title: 'T6', viewerCount: 6 },
+    {
+      login: 'off-1',
+      displayName: 'Off 1',
+      thumbnailUrl: null,
+      isLive: false,
+      title: null,
+      viewerCount: null,
+    },
+    {
+      login: 'live-1',
+      displayName: 'Live 1',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-1-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T1',
+      viewerCount: 1,
+    },
+    {
+      login: 'off-2',
+      displayName: 'Off 2',
+      thumbnailUrl: null,
+      isLive: false,
+      title: null,
+      viewerCount: null,
+    },
+    {
+      login: 'live-2',
+      displayName: 'Live 2',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-2-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T2',
+      viewerCount: 2,
+    },
+    {
+      login: 'live-3',
+      displayName: 'Live 3',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-3-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T3',
+      viewerCount: 3,
+    },
+    {
+      login: 'off-3',
+      displayName: 'Off 3',
+      thumbnailUrl: null,
+      isLive: false,
+      title: null,
+      viewerCount: null,
+    },
+    {
+      login: 'live-4',
+      displayName: 'Live 4',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-4-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T4',
+      viewerCount: 4,
+    },
+    {
+      login: 'live-5',
+      displayName: 'Live 5',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-5-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T5',
+      viewerCount: 5,
+    },
+    {
+      login: 'off-4',
+      displayName: 'Off 4',
+      thumbnailUrl: null,
+      isLive: false,
+      title: null,
+      viewerCount: null,
+    },
+    {
+      login: 'live-6',
+      displayName: 'Live 6',
+      thumbnailUrl:
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_live-6-{width}x{height}.jpg',
+      isLive: true,
+      title: 'T6',
+      viewerCount: 6,
+    },
   ],
 };
 
@@ -88,6 +167,7 @@ export const liveStatusDtoFixture: LiveStatusDto = {
   login: 'shroud',
   isLive: true,
   title: 'Ranked',
+  category: 'Just Chatting',
   viewerCount: 12345,
   thumbnailUrl: 'https://static-cdn.test/shroud.jpg',
   chatAvailability: 'available',
@@ -98,6 +178,7 @@ export const offlineLiveStatusDtoFixture: LiveStatusDto = {
   login: 'ninja',
   isLive: false,
   title: null,
+  category: null,
   viewerCount: null,
   thumbnailUrl: null,
   chatAvailability: 'unavailable',
