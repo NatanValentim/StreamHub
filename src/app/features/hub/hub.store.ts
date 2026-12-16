@@ -7,7 +7,6 @@ import type { AppError } from '../../core/errors/app-error';
 import { toAppError } from '../../core/http/error.interceptor';
 import { NotificationService } from '../../core/http/notification.service';
 import type { Channel } from '../../domain/models/channel';
-import type { ChatAvailability } from '../../domain/models/chat-availability';
 import type { ChatState } from '../../domain/models/chat-state';
 import type { RefreshTrigger } from '../../domain/models/refresh-trigger';
 import type { TrayState } from '../../domain/models/tray-state';
@@ -47,12 +46,10 @@ export class HubStore {
   private readonly lockedMainLoginState = signal<string | null>(null);
   /** Up to two secondary live channel logins (FR-018). */
   private readonly secondaryLoginsState = signal<string[]>([]);
-  /** Single chat panel that follows the main stream (FR-022/FR-023). */
-  private readonly chatState = signal<ChatState | null>(null);
-  /** Logins with the OverLayer disabled (clickable); absence means active (FR-006). */
-  private readonly overlayDisabledState = signal<Set<string>>(new Set());
-  /** Explicit mute overrides per login; absence means the role default (FR-011). */
-  private readonly mutedOverridesState = signal<Map<string, boolean>>(new Map());
+  /** Login of the stream in focus; null means the main is in focus (FR-010/FR-012). */
+  private readonly activeStreamLoginState = signal<string | null>(null);
+  /** Chat availability/error per displayed stream login (FR-008/FR-009). */
+  private readonly chatStatesState = signal<Map<string, ChatState>>(new Map());
 
   private autoRefreshSubscription: Subscription | null = null;
   private refreshing = false;
@@ -71,12 +68,10 @@ export class HubStore {
   readonly lockedMainLogin = this.lockedMainLoginState.asReadonly();
   /** Logins of the up-to-two secondary live channels (FR-018). */
   readonly secondaryLogins = this.secondaryLoginsState.asReadonly();
-  /** The single chat panel state that follows the main stream (FR-022/FR-023). */
-  readonly chat = this.chatState.asReadonly();
-  /** Logins with the OverLayer disabled (clickable); absence means active (FR-006). */
-  readonly overlayDisabled = this.overlayDisabledState.asReadonly();
-  /** Explicit mute overrides per login; absence means the role default (FR-011). */
-  readonly mutedOverrides = this.mutedOverridesState.asReadonly();
+  /** Login of the stream in focus; null means the main (FR-010/FR-012). */
+  readonly activeStreamLogin = this.activeStreamLoginState.asReadonly();
+  /** Chat availability/error per displayed stream login (FR-008/FR-009). */
+  readonly chatStates = this.chatStatesState.asReadonly();
 
   /** The single main channel derived from `mainChannelLogin` (FR-012). */
   readonly mainChannel = computed<Channel | null>(
@@ -102,27 +97,37 @@ export class HubStore {
       .filter((channel): channel is Channel => channel !== undefined),
   );
 
-  /** The chat panel always follows the single main channel (FR-022). */
-  readonly chatChannel = computed<Channel | null>(() => this.mainChannel());
-
-  /** Chat availability of the current main (FR-024); unavailable while absent. */
-  readonly chatAvailability = computed<ChatAvailability>(
-    () => this.chatState()?.availability ?? 'unavailable',
+  /** The stream in focus: an explicit hover focus, else the main (data-model.md §2). */
+  readonly activeLogin = computed<string | null>(
+    () => this.activeStreamLoginState() ?? this.mainChannelLoginState(),
   );
 
-  /** Load failure of the current chat panel, if any (FR-025/CE10). */
-  readonly chatError = computed<AppError | null>(() => this.chatState()?.loadError ?? null);
+  /** The chat panel follows the focused stream (data-model.md §3). */
+  readonly activeChatLogin = computed<string | null>(() => this.activeLogin());
 
-  /** Effective OverLayer state of the current main (active when no main — FR-006). */
-  readonly mainOverlayActive = computed<boolean>(() => {
+  /** Up to three live channels currently in a display slot (main + secondaries). */
+  readonly displayedLiveChannels = computed<Channel[]>(() => {
     const main = this.mainChannel();
-    return main === null ? true : this.overlayActive(main.login);
+    const displayed =
+      main !== null ? [main, ...this.secondaryChannels()] : this.secondaryChannels();
+    return displayed.filter((channel) => channel.liveStatus === 'live');
   });
 
-  /** Effective muted state of the current main (unmuted by default — FR-011). */
+  /** Effective muted state of the current main, by focus (FR-010/FR-012). */
   readonly mainMuted = computed<boolean>(() => {
     const main = this.mainChannel();
-    return main === null ? false : this.effectiveMuted(main.login, 'main');
+    return main === null ? false : this.effectiveMuted(main.login);
+  });
+
+  /** Logins currently muted after applying focus and overrides (FR-010/FR-012/FR-018). */
+  readonly mutedLogins = computed<ReadonlySet<string>>(() => {
+    const muted = new Set<string>();
+    for (const channel of this.channelsState()) {
+      if (this.effectiveMuted(channel.login)) {
+        muted.add(channel.login);
+      }
+    }
+    return muted;
   });
 
   /** True while the current main is live (enables "Tornar principal" — FR-012/FR-013). */
@@ -236,95 +241,96 @@ export class HubStore {
   }
 
   /**
-   * Points the single chat panel at the current main channel and resets its
-   * error (FR-022/FR-023). A promotion therefore never leaves a stale panel.
-   * The authoritative availability is then re-fetched via {@link loadChat}.
+   * Syncs the per-stream chat panels with the streams currently in display
+   * (FR-008/FR-009). Creates an entry for each displayed live channel (seeded
+   * with its known `chatAvailability`) and re-fetches the authoritative value.
+   * Entries for streams that left the display are dropped.
    */
-  private syncChat(): void {
-    const main = this.mainChannel();
-    if (main === null) {
-      this.chatState.set(null);
-      return;
-    }
+  private syncChats(): void {
+    const displayed = this.displayedLiveChannels();
 
-    this.chatState.set({
-      channelLogin: main.login,
-      availability: main.chatAvailability,
-      loadError: null,
+    this.chatStatesState.update((current) => {
+      const next = new Map<string, ChatState>();
+      for (const channel of displayed) {
+        next.set(
+          channel.login,
+          current.get(channel.login) ?? {
+            channelLogin: channel.login,
+            availability: channel.chatAvailability,
+            loadError: null,
+          },
+        );
+      }
+      return next;
     });
-    this.loadChat(main.login);
+
+    for (const channel of displayed) {
+      this.loadChat(channel.login);
+    }
   }
 
   /**
-   * Fetches the authoritative chat availability for a channel and updates the
-   * single chat panel (FR-024). A failure marks the panel retriable
-   * (FR-025/CE10). Results are dropped when the main has since changed, keeping
-   * the "one panel follows the latest main" invariant (FR-023/CE11).
+   * Fetches the authoritative chat availability for a stream and updates its
+   * entry in {@link chatStates} (FR-024). A failure marks that stream retriable
+   * (FR-025/CE10). Results are dropped when the stream has since left the
+   * display, keeping the map scoped to displayed streams (FR-023/CE11).
    */
   private loadChat(login: string): void {
     this.chatClient.getChatInfo(login).subscribe({
       next: (availability) => {
-        if (this.mainChannelLoginState() === login) {
-          this.chatState.set({ channelLogin: login, availability, loadError: null });
+        if (!this.isDisplayed(login)) {
+          return;
         }
+        this.setChatState({ channelLogin: login, availability, loadError: null });
       },
       error: (error: unknown) => {
-        if (this.mainChannelLoginState() === login) {
-          this.chatState.set({
-            channelLogin: login,
-            availability: 'unavailable',
-            loadError: toAppError(error),
-          });
+        if (!this.isDisplayed(login)) {
+          return;
         }
+        this.setChatState({
+          channelLogin: login,
+          availability: 'unavailable',
+          loadError: toAppError(error),
+        });
       },
     });
   }
 
-  /** Retries the chat availability fetch after a failure (FR-025/CE10). */
-  retryChat(): void {
-    const main = this.mainChannel();
-    if (main !== null) {
-      this.loadChat(main.login);
-    }
+  /** Retries the chat availability fetch for a stream after a failure (FR-025/CE10). */
+  retryChat(login: string): void {
+    this.loadChat(login);
   }
 
-  /** True while a channel's OverLayer blocks clicks (default active — FR-006). */
-  overlayActive(login: string): boolean {
-    return !this.overlayDisabledState().has(login);
+  /** True while `login` is still in a display slot (FR-023/CE11). */
+  private isDisplayed(login: string): boolean {
+    return this.displayedLiveChannels().some((channel) => channel.login === login);
   }
 
-  /** Toggles the click-blocking OverLayer for a channel (FR-006/FR-009). */
-  toggleOverlay(login: string): void {
-    this.overlayDisabledState.update((disabled) => {
-      const next = new Set(disabled);
-      if (next.has(login)) {
-        next.delete(login);
-      } else {
-        next.add(login);
-      }
+  /** Replaces the chat state entry for a login immutably (FR-008). */
+  private setChatState(state: ChatState): void {
+    this.chatStatesState.update((current) => {
+      const next = new Map(current);
+      next.set(state.channelLogin, state);
       return next;
     });
   }
 
-  /** Resolves the current slot of a login (main or secondary). */
-  private roleFor(login: string): 'main' | 'secondary' {
-    return login === this.mainChannelLoginState() ? 'main' : 'secondary';
+  /** Effective muted for a channel: derived only from the focused stream (FR-010/FR-012). */
+  effectiveMuted(login: string): boolean {
+    return login !== this.activeLogin();
   }
 
-  /** Effective muted for a channel: explicit override, else role default (FR-011). */
-  effectiveMuted(login: string, role: 'main' | 'secondary'): boolean {
-    return this.mutedOverridesState().get(login) ?? role === 'secondary';
+  /** Puts the focus on a displayed secondary (hover); no-op otherwise (FR-010/FR-012). */
+  focusStream(login: string): void {
+    if (!this.secondaryLoginsState().includes(login)) {
+      return;
+    }
+    this.activeStreamLoginState.set(login);
   }
 
-  /** Toggles the mute for a channel and records the override (FR-010/FR-011). */
-  toggleMute(login: string): void {
-    const role = this.roleFor(login);
-    const next = !this.effectiveMuted(login, role);
-    this.mutedOverridesState.update((overrides) => {
-      const copy = new Map(overrides);
-      copy.set(login, next);
-      return copy;
-    });
+  /** Returns the focus to the main stream (mouseout — FR-012). */
+  resetFocus(): void {
+    this.activeStreamLoginState.set(null);
   }
 
   /**
@@ -355,7 +361,8 @@ export class HubStore {
     next[index] = mainLogin;
     this.secondaryLoginsState.set(next);
 
-    this.syncChat();
+    this.activeStreamLoginState.set(null); // focus returns to the new main
+    this.syncChats();
   }
 
   /**
@@ -395,7 +402,8 @@ export class HubStore {
     // The newly promoted main is live, so any offline hold no longer applies.
     this.lockedMainLoginState.set(null);
     this.assignSecondaries();
-    this.syncChat();
+    this.activeStreamLoginState.set(null);
+    this.syncChats();
   }
 
   /**
@@ -421,7 +429,8 @@ export class HubStore {
     }
 
     this.assignSecondaries();
-    this.syncChat();
+    this.activeStreamLoginState.set(null);
+    this.syncChats();
   }
 
   /**
@@ -450,7 +459,8 @@ export class HubStore {
     this.channelsState.set(reconciled);
     this.handleMainLiveTransition();
     this.assignSecondaries();
-    this.syncChat();
+    this.activeStreamLoginState.set(null);
+    this.syncChats();
   }
 
   /** Applies CE01/FR-017 when a refresh reveals the main went (or returned) live. */

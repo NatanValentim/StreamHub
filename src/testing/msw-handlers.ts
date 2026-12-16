@@ -190,6 +190,12 @@ export const chatInfoDtoFixture: ChatInfoDto = {
   availability: 'available',
 };
 
+/** `GET /channels/gaules/chat` — live secondary chat used by multi-chat tests. */
+export const gaulesChatInfoDtoFixture: ChatInfoDto = {
+  login: 'gaules',
+  availability: 'available',
+};
+
 /** Chat disabled by the broadcaster (FR-024/CE09). */
 export const disabledChatInfoDtoFixture: ChatInfoDto = {
   login: 'ninja',

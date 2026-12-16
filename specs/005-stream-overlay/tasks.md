@@ -1,214 +1,164 @@
----
-description: Task list for feature implementation
----
-
 # Tasks: Overlay das Streams (Overlay e OverLayer)
 
 **Input**: Design documents from `/specs/005-stream-overlay/`
 
-**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 
-**Tests**: Este projeto adota testes como portão de qualidade (Constituição III — regra de negócio
-MUST ter teste unitário). As tarefas de teste abaixo são **obrigatórias por governança**, não opcionais.
-Cada regra de negócio (troca, mudo, OverLayer, mapeamento de `category`) ganha teste Jest.
+**Tests**: Incluídas como **obrigatórias** — a Constituição do projeto (Princípio III) exige teste
+unitário para toda regra de negócio e teste de componente para o comportamento de UI.
 
-**Organization**: Tarefas agrupadas por user story para permitir implementação e teste independentes.
+**Organization**: Tasks agrupadas por user story para permitir implementação e teste independentes.
 
-## Format: `[ID] [P?] [Story] Descrição`
+## Format: `[ID] [P?] [Story] Description`
 
-- **[P]**: Pode rodar em paralelo (arquivos diferentes, sem dependência de tarefa incompleta)
-- **[Story]**: User story a que a tarefa pertence (US1…US4)
-- Caminhos exatos de arquivo nas descrições
+- **[P]**: Pode rodar em paralelo (arquivos diferentes, sem dependência de tarefas incompletas)
+- **[Story]**: A qual user story a tarefa pertence (US1, US2, …)
+- Caminhos de arquivo exatos na descrição
 
 ## Path Conventions
 
-- **Front (SPA Angular)**: `src/app/…`
-- **Server (ProductAPI Node)**: `server/src/…`
-- Ajustar conforme `plan.md` (estrutura single-project SPA + server).
+- **Single project (SPA Angular)**: `src/` na raiz do repositório.
+- Sem mudança em `server/` nesta feature (ver plan.md).
 
 ---
 
-## Phase 1: Setup (Shared Infrastructure)
+## Phase 1: Setup & Baseline
 
-**Purpose**: Baseline verde antes das mudanças (projeto já inicializado — sem scaffolding novo).
+**Purpose**: Confirmar o baseline e preparar fixtures antes de qualquer refatoração.
 
-- [X] T001 Verificar baseline verde antes de qualquer mudança: rodar `npm test`, `npm run build` e
-  `cd server && npm test` na raiz do repositório (sem alteração de arquivo; registra o ponto de partida).
+- [X] T001 Confirmar baseline: rodar `npm test` (raiz) e `cd server && npm test`; registrar qualquer falha pré-existente antes das mudanças (portão de entrada).
+- [X] T002 [P] Adicionar fixture de chat para `gaules` (`availability: 'available'`) em `src/testing/msw-handlers.ts`, de modo que os três canais ao vivo (shroud, gaules, ninja) tenham fixture de chat para os testes multi-chat.
 
----
-
-## Phase 2: Foundational (Blocking Prerequisites)
-
-**Purpose**: Propagar o campo `category` (jogo/categoria da Twitch) do servidor até o modelo `Channel`.
-É pré-requisito do header (US1) e do modelo usado pelo Overlay em todas as stories.
-
-**⚠️ CRITICAL**: Nenhuma user story começa antes desta fase (o `Channel` precisa de `category`).
-
-- [X] T002 Adicionar `gameName: s.game_name` no mapeamento de `getStreams` em
-  `server/src/auth/twitch.client.mjs` (research.md R1).
-- [X] T003 [P] Adicionar `category: stream?.gameName ?? null` em
-  `server/src/data/following.service.mjs` (research.md R1).
-- [X] T004 [P] Adicionar `category` (ao vivo: `stream.gameName`; offline: `null`) em
-  `server/src/data/live.service.mjs` (research.md R1).
-- [X] T005 [P] Adicionar `category?: string | null` a `ChannelDto` e `LiveStatusDto` em
-  `src/app/domain/mappers/product-api.dto.ts` (contracts/product-api.md; data-model.md §1).
-- [X] T006 [P] Adicionar `category: string | null` ao modelo em `src/app/domain/models/channel.ts`
-  (restrição canônica: `data-model.md` → `Channel.category`; `null` quando offline/indisponível).
-- [X] T007 [P] Adicionar `category: string | null` a `LiveStatusSnapshot` em
-  `src/app/domain/models/live-status.ts` (`data-model.md` → `LiveStatusSnapshot.category`).
-- [X] T008 Mapear `category` em `mapChannelDto` e `mapLiveStatusDto` em
-  `src/app/domain/mappers/channel.mapper.ts` — `category: dto.category ?? null` e, no live-status,
-  `dto.category ?? current?.category ?? null` (data-model.md §1).
-- [X] T009 [P] Testar o mapeamento de `category` (ao vivo e offline → `null`) em
-  `server/src/data/following.service.spec.mjs` e `server/src/data/live.service.spec.mjs`.
-- [X] T010 [P] Testar o mapeamento de `category` em `src/app/domain/mappers/channel.mapper.spec.ts`.
-- [X] T011 [P] Atualizar o mock `src/testing/msw-handlers.ts` para incluir `category` em
-  `GET /me/following` (canais ao vivo com categoria; offline com `null`) e nos fixtures
-  `liveStatusDtoFixture`/`offlineLiveStatusDtoFixture`.
-- [X] T012 [P] Atualizar `server/test/data.integration.spec.mjs`: adicionar `gameName: 'Just Chatting'`
-  ao mock de `getStreams` e `category: 'Just Chatting'` às asserções `toEqual` de `GET /me/following` e
-  `GET /channels/{login}/live`.
-- [X] T013 [P] Atualizar `src/app/data/following.client.spec.ts`: adicionar `category` às asserções
-  `toEqual` de `Channel` e `LiveStatusSnapshot` — `'Just Chatting'` para ao vivo e `null` para offline,
-  consistente com os fixtures atualizados em T011.
-
-**Checkpoint**: `category` disponível de ponta a ponta (server → DTO → modelo → mapper) e testado.
+**Checkpoint**: baseline verde e fixtures prontas.
 
 ---
 
-## Phase 3: User Story 1 - Overlay com header identificando cada stream (Priority: P1) 🎯 MVP
+## Phase 2: Foundational — "Stream em foco" no `HubStore`
 
-**Goal**: Envolver cada stream (principal e secundárias) em um `StreamOverlayComponent` com header
-`Nome, Categoria - Espectadores` (atualizado a cada 2 min), player **Interactive Frame** da Twitch
-(`Twitch.Embed`, `autoplay: true`) e os botões somente-ícone com hintbox.
+**Purpose**: Núcleo compartilhado (engine) que US3, US5 e US6 consomem. **Nenhuma** história de UI pode
+avançar sem ele.
 
-**Independent Test**: Com o hub aberto, cada stream exibe o header à esquerda com os três dados (e `—`
-para ausentes), o player começa a reproduzir sozinho (`autoplay`), os botões de ícone aparecem, e após
-2 min os dados atualizam sem reiniciar o player.
+**⚠️ CRITICAL**: concluir esta fase antes de qualquer user story.
+
+- [X] T003 Adicionar estado `activeStreamLogin` (`signal<string | null>`, default `null`) + readonly e computed `activeLogin = activeStreamLogin ?? mainChannelLogin` em `src/app/features/hub/hub.store.ts` (data-model.md §2 `activeStreamLogin`).
+- [X] T004 Refatorar `effectiveMuted(login, role)` → `effectiveMuted(login)` = `mutedOverrides.get(login) ?? (login !== activeLogin)` em `src/app/features/hub/hub.store.ts` (data-model.md §2 `effectiveMuted`).
+- [X] T005 Refatorar `toggleMute(login)` para `next = !effectiveMuted(login)` e remover `roleFor` caso fique sem uso em `src/app/features/hub/hub.store.ts` (data-model.md §2).
+- [X] T006 Adicionar `focusStream(login)` (no-op salvo se `login` for secundária em exibição) e `resetFocus()` (`activeStreamLogin ← null`) em `src/app/features/hub/hub.store.ts` (data-model.md §2).
+- [X] T007 Substituir `chatState` único por `chatStates: Map<login, ChatState>`; adicionar `syncChats()`, `loadChat(login)` e `retryChat(login)` por login; expor `displayedLiveChannels` e `activeChatLogin` (remover `chatChannel`/`chatAvailability`/`chatError` de principal única) em `src/app/features/hub/hub.store.ts` (data-model.md §3 `chatStates`).
+- [X] T008 Atualizar `mainMuted` para o mudo por foco (`effectiveMuted(main.login)`) em `src/app/features/hub/hub.store.ts` (data-model.md §2).
+- [X] T009 Atualizar `swapWithMain`, `applyLatestPromotion`, `selectInitialMain` e `applyReconciliation` para resetar `activeStreamLogin ← null` e chamar `syncChats()` (substituindo `syncChat()`) em `src/app/features/hub/hub.store.ts` (data-model.md §4).
+- [X] T010 Adicionar/atualizar testes unitários em `src/app/features/hub/hub.store.spec.ts` para: mudo por foco (`effectiveMuted`), `focusStream`/`resetFocus`, precedência do override em `toggleMute`, `syncChats` por stream, e reset de foco após troca/promote.
+
+**Checkpoint**: engine pronta — o store compila e os testes do store passam; histórias de UI podem começar.
+
+---
+
+## Phase 3: User Story 1 — Header "Nome - Espectadores" (Priority: P1) 🎯 MVP
+
+**Goal**: Cada stream exibe no header apenas `Nome - Espectadores` (ex.: "Nasa - 356"), sem categoria.
+
+**Independent Test**: Com o hub aberto, cada stream mostra o header "Nome - Espectadores"; espectadores
+indisponíveis mostram "—" sem quebrar o layout.
 
 ### Implementation for User Story 1
 
-- [X] T014 [US1] Adicionar helper do Interactive Frame em `src/app/shared/util/twitch-embed.ts`:
-  carregar o script `https://player.twitch.tv/js/embed/v1.js` **uma única vez** (guard do
-  `window.Twitch`) e expor `createTwitchEmbedPlayer(containerId, { channel, muted, parent })` que
-  instancia `new Twitch.Embed(containerId, { channel, width: '100%', height: '100%', autoplay: true,
-  muted, parent })` e devolve o player; manter `twitchChatEmbedUrl`/`twitchEmbedParent` (chat) e
-  remover/substituir `twitchPlayerEmbedUrl` (research.md R7).
-- [X] T015 [US1] Criar `src/app/features/hub/stream-overlay/stream-overlay.component.ts` com inputs
-  `channel`, `role` ('main'|'secondary'), `muted` (default `role==='secondary'`) e `overlayActive`
-  (default `true`); header à esquerda `{displayName}, {category ?? '—'} - {viewerCount ?? '—'}`
-  (data-model.md §4); contêiner `<div>` com id único que monta o player via `createTwitchEmbedPlayer`
-  (`autoplay: true`, `muted` inicial por papel: main `false`, secundária `true`); outputs
-  `toggleOverlay`, `toggleMute`, `makePrimary`.
-- [X] T016 [US1] Adicionar os três botões somente-ícone em `stream-overlay.component.ts` com
-  `mat-icon-button` + `mat-icon` + `matTooltip` (pt-BR: "Ativar/Desativar OverLayer", "Ativar/Desativar
-  som", "Tornar principal"); "Tornar principal" renderizado **apenas** quando `role==='secondary'`
-  (FR-012); outputs emitidos nos cliques (comportamento ligado nas stories 2–4).
-- [X] T017 [US1] Refatorar `src/app/features/hub/main-stream/main-stream.component.ts` para renderizar
-  `<app-stream-overlay [role]="'main'">` com o canal principal, mantendo o placeholder offline existente.
-- [X] T018 [US1] Refatorar `src/app/features/hub/secondary-streams/secondary-streams.component.ts`
-  para iterar `<app-stream-overlay [role]="'secondary'">` com **`track by login`** (preserva a outra
-  secundária — FR-014).
-- [X] T019 [US1] Conectar `src/app/features/hub/hub.page.ts` para passar canal + `role` aos overlays
-  (defaults de `muted`/`overlayActive` por papel nesta fase; o estado do store entra nas stories 2–3).
-- [X] T020 [US1] Testar `src/app/features/hub/stream-overlay/stream-overlay.component.spec.ts`:
-  header `Nome, Categoria - Espectadores` (FR-002) e `—` para ausentes (FR-003); botões presentes;
-  "Tornar principal" só em `secondary` (FR-012); player montado com `autoplay: true` e `muted` por
-  papel; mudança de `category`/`viewerCount`/`displayName` **não recria** o player (FR-004).
+- [X] T011 [US1] Alterar `headerText` para `${displayName} - ${viewerCount ?? '—'}` (remover `category`) em `src/app/features/hub/stream-overlay/stream-overlay.component.ts` (data-model.md §1 `headerText`).
+- [X] T012 [P] [US1] Atualizar `src/app/features/hub/stream-overlay/stream-overlay.component.spec.ts` para esperar o header "Nome - Espectadores" (sem categoria) e "—" para espectadores ausentes.
 
-**Checkpoint**: Overlay com header + botões + player Interactive Frame visíveis em principal e
-secundárias; atualização de 2 min não reinicia o player.
+**Checkpoint**: US1 funcional e testável isoladamente.
 
 ---
 
-## Phase 4: User Story 2 - Ativar e desativar a OverLayer por stream (Priority: P1)
+## Phase 4: User Story 2 — Reprodução automática ao ficar pronto (Priority: P1)
 
-**Goal**: Alternar a camada OverLayer por stream — bloqueia cliques na área de vídeo quando ativa.
+**Goal**: Cada player inicia a reprodução sozinho ao ficar pronto, sem clique (principal com som,
+secundárias mudas).
 
-**Independent Test**: Com a OverLayer ativa, clicar na área de vídeo não surte efeito; ao desativá-la
-naquele stream, o player volta a responder; streams vizinhas permanecem bloqueadas.
+**Independent Test**: Abrir o hub sem clicar e observar cada player iniciar a reprodução sozinho.
 
 ### Implementation for User Story 2
 
-- [X] T021 [US2] Adicionar estado por login no `src/app/features/hub/hub.store.ts`: `overlayDisabled`
-  (`Set<login>`) e método `toggleOverlay(login)`; derivar `overlayActive(login)` (default `true`)
-  (data-model.md §2 → `overlayDisabled`).
-- [X] T022 [US2] Adicionar a camada OverLayer em `stream-overlay.component.ts` sobre a **área de
-  vídeo** (não o header) com `pointer-events: auto` quando `overlayActive` e `pointer-events: none`
-  quando não; conectar o output `toggleOverlay` ao `hub.page.ts` passando `overlayActive` do store
-  (FR-005…FR-009).
-- [X] T023 [US2] Testar `src/app/features/hub/hub.store.spec.ts` (toggle por login, independência entre
-  streams) e `stream-overlay.component.spec.ts` (bloqueio/liberação de clique, header continua
-  clicável).
+- [X] T013 [US2] Confirmar/registrar teste em `src/app/features/hub/stream-overlay/stream-overlay.component.spec.ts` de que o player é criado com `autoplay: true` e que `setMuted`/`setQuality` são aplicados somente após `Twitch.Player.READY` (FR-006/FR-007).
 
-**Checkpoint**: OverLayer alternável por stream, sem afetar as demais.
+**Checkpoint**: US2 validada (comportamento já existente, agora coberto por teste).
 
 ---
 
-## Phase 5: User Story 3 - Ativar e desativar o som por stream (Priority: P2)
+## Phase 5: User Story 3 — Chat e áudio acompanham o stream em foco (Priority: P1)
 
-**Goal**: Alternar o som de cada stream de forma independente (principal e secundárias), **sem
-recarregar o player** (via API JS do Interactive Frame).
+**Goal**: Os 3 chats ficam carregados; por padrão só o da principal é visível. Hover numa secundária
+muta as outras, desmuta a sob o cursor, exibe/foca o chat dela; mouseout reverte para a principal.
 
-**Independent Test**: Acionar "Toggle Mute" desliga o som daquela stream apenas **sem reiniciar/piscar
-o player**; acionar de novo religa; o som das demais não muda.
+**Independent Test**: Com as 3 lives, passar o mouse sobre uma secundária e ver áudio/chat/foco migrarem
+para ela; retirar o mouse e ver tudo voltar à principal.
 
 ### Implementation for User Story 3
 
-- [X] T024 [US3] Adicionar estado por login no `src/app/features/hub/hub.store.ts`: `mutedOverrides`
-  (`Map<login, boolean>`) e método `toggleMute(login)`; derivar
-  `effectiveMuted(login, role) = override ?? (role==='secondary')` (data-model.md §2 →
-  `mutedOverrides`).
-- [X] T025 [US3] Conectar o output `toggleMute` ao `hub.page.ts` (→ `hubStore.toggleMute(login)`); em
-  `stream-overlay.component.ts`, aplicar `muted` chamando `player.setMuted(effectiveMuted)` em um
-  `effect()` **sem recriar o player** — só a stream tocada muda (FR-010/FR-011/FR-016, research.md
-  R4/R7).
-- [X] T026 [US3] Testar `src/app/features/hub/hub.store.spec.ts` (default por papel: principal sem
-  mudo, secundária muda; override por login sobrevive à troca) e `stream-overlay.component.spec.ts`
-  (alternar `muted` chama `player.setMuted()` **sem recriar** o `Twitch.Embed`; mantém qualidade 360p
-  em secondary).
+- [X] T014 [US3] Adicionar outputs `focusHover`/`focusLeave` emitidos no `mouseenter`/`mouseleave` do host em `src/app/features/hub/stream-overlay/stream-overlay.component.ts` (relevantes apenas para `role === 'secondary'`).
+- [X] T015 [US3] Reescrever `src/app/features/hub/live-chat/live-chat.component.ts` para renderizar um iframe de chat por canal com `availability === 'available'`, exibir apenas o canal `activeLogin` e focar o iframe ativo (inputs: `channels`, `activeLogin`, `chatStates`; output: `retry(login)`).
+- [X] T016 [US3] Atualizar `src/app/features/hub/secondary-streams/secondary-streams.component.ts` para repassar `muted` (efetivo por foco) e encaminhar `focusHover`/`focusLeave`.
+- [X] T017 [US3] Atualizar `src/app/features/hub/main-stream/main-stream.component.ts` para repassar `muted` (efetivo por foco); hover sobre a principal permanece no-op.
+- [X] T018 [US3] Atualizar `src/app/features/hub/hub.page.ts` para conectar `focusHover`/`focusLeave` → `focusStream`/`resetFocus` e passar `channels`/`activeLogin`/`chatStates` ao `app-live-chat`.
+- [X] T019 [P] [US3] Adicionar/atualizar `src/app/features/hub/live-chat/live-chat.component.spec.ts` para: renderiza iframe por canal disponível; exibe apenas o ativo; foca o ativo.
+- [X] T020 [P] [US3] Adicionar/atualizar `src/app/features/hub/stream-overlay/stream-overlay.component.spec.ts` para a emissão de `focusHover`/`focusLeave`.
 
-**Checkpoint**: Mudo alternável por stream via `setMuted`, sem re-embed e independente entre streams.
+**Checkpoint**: US3 funcional e testável isoladamente (o comportamento central da feature).
 
 ---
 
-## Phase 6: User Story 4 - Tornar uma live secundária a principal (Priority: P2)
+## Phase 6: User Story 4 — Ativar/desativar a OverLayer (Priority: P1)
 
-**Goal**: "Tornar Principal" troca a secundária com a principal **sem interromper a outra secundária**;
-chat segue a nova principal.
+**Goal**: OverLayer por stream bloqueia/libera cliques no player (já implementado; sem mudança funcional).
 
-**Independent Test**: Com duas secundárias, acionar "Tornar Principal" em uma troca as posições sem
-recarregar a página e a outra secundária continua reproduzindo; o chat passa a exibir o novo principal.
+**Independent Test**: Com a OverLayer ativa, clicar na área de vídeo não atinge o player; desativar
+libera o clique apenas naquela stream.
 
 ### Implementation for User Story 4
 
-- [X] T027 [US4] Adicionar `swapWithMain(secondaryLogin)` no `src/app/features/hub/hub.store.ts`:
-  guarda quando a principal está offline (no-op); `mainChannelLogin ← secondaryLogin`; substituir em
-  `secondaryLogins` a posição da secundária pelo antigo principal (a outra permanece); `syncChat()`
-  (data-model.md §3; FR-012/FR-013/FR-014/FR-015).
-- [X] T028 [US4] Conectar o output `makePrimary` ao `hub.page.ts` → `swapWithMain`; adicionar input
-  `makePrimaryDisabled` a `stream-overlay.component.ts` e desabilitar o botão "Tornar principal" quando
-  a principal está offline/retida (edge case).
-- [X] T029 [US4] Testar `src/app/features/hub/hub.store.spec.ts`: swap troca a posição correta e
-  **preserva a outra secundária** (mesmo login — FR-014); guarda com principal offline; chat aponta a
-  nova principal (FR-015); e `stream-overlay.component.spec.ts` (botão desabilitado quando principal
-  offline).
+- [X] T021 [US4] Verificar que o comportamento de OverLayer (toggle e independência por stream) permanece intacto após as mudanças; rodar os casos existentes de `src/app/features/hub/stream-overlay/stream-overlay.component.spec.ts` e `src/app/features/hub/hub.store.spec.ts` (sem mudança de código esperada).
 
-**Checkpoint**: Troca dirigida funcional, sem interromper a outra secundária.
+**Checkpoint**: US4 validada.
 
 ---
 
-## Phase 7: Polish & Cross-Cutting Concerns
+## Phase 7: User Story 5 — Toggle Mute por stream (Priority: P2)
 
-**Purpose**: Validação final e conformidade.
+**Goal**: O botão de mudo liga/desliga o som de cada stream; o override manual vence o default por foco.
 
-- [X] T030 Executar os cenários de validação de `specs/005-stream-overlay/quickstart.md` end-to-end
-  (US1–US4) e confirmar os resultados esperados (incluindo mudo sem recarregar o player).
-- [X] T031 Rodar a suíte completa e gates: `npm test`, `npm run build`, `npm run lint`,
-  `npm run format:check` e `cd server && npm test` — tudo verde.
-- [X] T032 Revisar conformidade com a Constituição (Princípios I–VII): código em `src/`/`server/`,
-  regra de negócio no `HubStore`/serviços, commits no formato `tipo(escopo) [FR-xxx]: descrição`,
-  rótulos/tooltips em pt-BR e nomes em inglês.
+**Independent Test**: Mutar uma stream e passar o mouse sobre outra → o override manual é respeitado;
+mudança de som não recarrega o player.
+
+### Implementation for User Story 5
+
+- [X] T022 [US5] Verificar/adicionar teste em `src/app/features/hub/hub.store.spec.ts` de que o override manual de `toggleMute` vence o default por foco (mutado-em-foco continua mutado; desmutado-fora-de-foco continua com som) (data-model.md §2, FR-018/FR-019).
+
+**Checkpoint**: US5 validada (a regra de precedência já reside em T004/T005/T010).
+
+---
+
+## Phase 8: User Story 6 — Tornar uma secundária a principal (Priority: P2)
+
+**Goal**: Trocar uma secundária com a principal sem recarregar, preservando a outra secundária; o foco e
+o chat visível seguem a nova principal.
+
+**Independent Test**: Acionar "Tornar Principal" numa secundária e ver a troca sem recarregar, com a
+outra secundária reproduzindo ininterruptamente e o chat seguindo a nova principal.
+
+### Implementation for User Story 6
+
+- [X] T023 [US6] Verificar/adicionar teste em `src/app/features/hub/hub.store.spec.ts` de que `swapWithMain` reseta `activeStreamLogin` e o `activeChatLogin` passa a ser a nova principal (FR-022/FR-024), preservando a outra secundária (FR-023).
+
+**Checkpoint**: US6 validada (o reset de foco já reside em T009).
+
+---
+
+## Phase 9: Polish & Cross-Cutting Concerns
+
+**Purpose**: Fechamento, validação end-to-end e higiene.
+
+- [X] T024 [P] Rodar a validação do `specs/005-stream-overlay/quickstart.md` (cenários US1–US6) e corrigir desvios.
+- [X] T025 [P] Rodar `npm run lint` e `npm run format:check` e corrigir achados.
+- [X] T026 Rodar `npm test` (raiz) e `cd server && npm test`; garantir suítes verdes antes de concluir.
 
 ---
 
@@ -216,83 +166,84 @@ recarregar a página e a outra secundária continua reproduzindo; o chat passa a
 
 ### Phase Dependencies
 
-- **Setup (Phase 1)**: sem dependências — pode começar imediatamente.
-- **Foundational (Phase 2)**: depende do Setup; **bloqueia** todas as user stories.
-- **User Stories (Phase 3–6)**: dependem do Foundational. Ordem por prioridade: US1 → US2 → US3 → US4
-  (US1 e US2 são P1). US2/US3/US4 constroem sobre o `StreamOverlayComponent` criado em US1.
-- **Polish (Phase 7)**: depende de todas as stories desejadas.
+- **Setup (Phase 1)**: sem dependências — inicia imediatamente.
+- **Foundational (Phase 2)**: depende de Setup — **bloqueia** todas as user stories.
+- **User Stories (Phases 3–8)**: dependem de Foundational.
+  - US1 (Phase 3) e US2 (Phase 4): independentes entre si e do restante.
+  - US3 (Phase 5): depende de Foundational (engine).
+  - US4 (Phase 6), US5 (Phase 7), US6 (Phase 8): dependem de Foundational; US5/US6 validam a semântica
+    de mudo/troca já estabelecida na engine.
+- **Polish (Phase 9)**: depende de todas as stories desejadas.
 
 ### User Story Dependencies
 
-- **US1 (P1)**: após Foundational; sem dependência de outras stories (MVP).
-- **US2 (P1)**: após US1 (adiciona OverLayer ao componente criado em US1).
-- **US3 (P2)**: após US1 (adiciona mudo dinâmico ao componente via `setMuted`).
-- **US4 (P2)**: após US1 (adiciona a troca); independente de US2/US3.
+- **US1 (P1)**: após Foundational; sem dependência de outras stories.
+- **US2 (P1)**: após Foundational; sem dependência de outras stories.
+- **US3 (P1)**: após Foundational; consome `activeStreamLogin`/`effectiveMuted`/`chatStates`.
+- **US4 (P1)**: após Foundational; independente (sem mudança funcional).
+- **US5 (P2)**: após Foundational (e após T004/T005); valida a precedência do override.
+- **US6 (P2)**: após Foundational (e após T009); valida o reset de foco na troca.
 
 ### Within Each User Story
 
-- Implementação do store/estado antes do wiring no componente.
-- Testes junto da implementação (Constituição III).
-- Story completa antes de avançar para a próxima prioridade.
+- Testes de store antes/misto da implementação (engine primeiro).
+- Mudanças de store antes das mudanças de componente que as consomem.
+- Implementação de componente antes do teste de componente correspondente.
 
 ### Parallel Opportunities
 
-- Foundational: T003/T004 (services) e T005/T006/T007 (DTO/modelos) e T009/T010/T011 (testes/mock)
-  são paralelizáveis entre si após T002.
-- US2, US3 e US4 tocam arquivos distintos do store (estado por login vs. swap) e podem ser feitas por
-  pessoas diferentes após US1; US2 e US3 tocam `stream-overlay.component.ts` + `hub.page.ts`, então
-  coordene esses arquivos compartilhados.
+- T002 (fixture) é independente do restante.
+- US1 e US2 podem rodar em paralelo após Foundational.
+- T012 e T013 (testes de componente do overlay) tocam o mesmo `.spec.ts` — sequencial.
+- T019 (live-chat spec) e T020 (overlay spec) são arquivos diferentes — podem rodar em paralelo.
+- T024, T025 são independentes entre si.
 
 ---
 
-## Parallel Example: Foundational (Phase 2)
+## Parallel Example: User Story 3
 
 ```bash
-# Após T002 (twitch.client), disparar em paralelo:
-Task: "Adicionar category em server/src/data/following.service.mjs"
-Task: "Adicionar category em server/src/data/live.service.mjs"
-Task: "Adicionar category a ChannelDto/LiveStatusDto em product-api.dto.ts"
-Task: "Adicionar category ao modelo em channel.ts e live-status.ts"
+# Após a engine (Phase 2), lançar os testes de componente de US3 juntos:
+Task: "Adicionar/atualizar live-chat.component.spec.ts (renderiza/ativa/foco)"
+Task: "Adicionar/atualizar stream-overlay.component.spec.ts (focusHover/focusLeave)"
+
+# Implementação de componentes (arquivos distintos, após os contratos definidos):
+Task: "Reescrever live-chat.component.ts (multi-chat)"
+Task: "Adicionar focusHover/focusLeave em stream-overlay.component.ts"
 ```
 
 ---
 
 ## Implementation Strategy
 
-### MVP First (User Story 1 Only)
+### MVP First (US1 isolado)
 
-1. Phase 1: Setup (baseline verde).
-2. Phase 2: Foundational (`category` de ponta a ponta) — **CRÍTICO**, bloqueia tudo.
-3. Phase 3: User Story 1 (Overlay + header + botões + player Interactive Frame + refresh 2 min).
-4. **PARE E VALIDE**: US1 independente (header com categoria/espectadores e atualização sem re-embed).
-5. Deploy/demo se pronto.
+1. Concluir Phase 1 (Setup) e Phase 2 (Foundational).
+2. Concluir Phase 3 (US1) e **parar/validar** o header "Nome - Espectadores".
+
+> Nota: US1 é o menor incremento, mas o valor central da feature está em **US3** (chat/áudio por foco).
+> Recomenda-se entregar US1+US2+US3 como o "MVP de valor".
 
 ### Incremental Delivery
 
-1. Setup + Foundational → base pronta.
-2. US1 → valida/entrega (MVP).
-3. US2 (OverLayer) → valida/entrega.
-4. US3 (Mute sem re-embed) → valida/entrega.
-5. US4 (Tornar Principal) → valida/entrega.
-6. Cada story agrega valor sem quebrar as anteriores.
+1. Setup + Foundational → engine pronta.
+2. US1 → validar header.
+3. US2 → validar autoplay.
+4. US3 → validar chat/áudio por foco (núcleo).
+5. US4/US5/US6 → validar controles existentes e precedências.
+6. Polish → quickstart + lint + suítes verdes.
 
 ### Parallel Team Strategy
 
-Com vários desenvolvedores, após Foundational + US1:
-- Dev A: US2 (OverLayer).
-- Dev B: US3 (Mute).
-- Dev C: US4 (swap) — atenção ao arquivo compartilhado `hub.store.ts` (estado por login vs. swap).
-- Coordenar edições em `stream-overlay.component.ts` e `hub.page.ts`.
+- Após Foundational: um dev em US3 (núcleo) enquanto outro cobre US1+US2 e um terceiro valida US4/US5/US6.
+- US3 é a trilha crítica; US5/US6 dependem da engine (Foundational), não de US3 em si.
 
 ---
 
 ## Notes
 
-- [P] = arquivos diferentes, sem dependência de tarefa incompleta.
-- [Story] mapeia a tarefa à user story para rastreabilidade (Constituição I).
-- Tarefas de teste são obrigatórias por governança (Constituição III), não opcionais.
-- O player usa o **Interactive Frame** (`Twitch.Embed`, `autoplay: true`); o mudo é aplicado via
-  `player.setMuted()` **sem re-embed** (FR-016, research.md R4/R7).
-- Commitar após cada tarefa ou grupo lógico, no formato `tipo(escopo) [FR-xxx]: descrição`.
-- Parar em qualquer checkpoint para validar a story de forma independente.
-- Evitar: tarefas vagas, conflito de arquivo, dependências entre stories que quebrem independência.
+- `[P]` = arquivos diferentes, sem dependências.
+- `[Story]` mapeia a tarefa à user story para rastreabilidade (Constituição I).
+- Citações `data-model.md §N <campo>` apontam a definição canônica do campo (evitar duplicar constraints).
+- Commitar após cada tarefa ou grupo lógico (formato `tipo(escopo) [req]`, Constituição VII).
+- Parar em qualquer checkpoint para validar a história isoladamente.

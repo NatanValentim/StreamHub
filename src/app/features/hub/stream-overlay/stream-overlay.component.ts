@@ -22,40 +22,26 @@ import {
 
 /**
  * A single stream wrapped in an Overlay (ui-contracts.md → StreamOverlayComponent).
- * Renders the left-aligned header `Nome, Categoria - Espectadores`, the icon-only
- * controls on the right, the click-blocking OverLayer and the Twitch Interactive
- * Frame player (`Twitch.Embed`, `autoplay: true`). Reused by both the main slot
- * (`role="main"`) and the secondary slots (`role="secondary"`).
+ * Renders the left-aligned header `Nome - Espectadores`, the icon-only controls
+ * on the right and the Twitch Interactive Frame player (`Twitch.Embed`,
+ * `autoplay: true`). Reused by both the main slot (`role="main"`) and the
+ * secondary slots (`role="secondary"`). Hover is reported via `focusHover`/
+ * `focusLeave` so the store can move the "stream in focus".
  */
 @Component({
   selector: 'app-stream-overlay',
   imports: [MatButtonModule, MatIconModule, MatTooltipModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="stream-overlay" [attr.aria-label]="'Stream — ' + channel().displayName">
+    <section
+      class="stream-overlay"
+      [attr.aria-label]="'Stream — ' + channel().displayName"
+      (mouseenter)="onMouseEnter()"
+      (mouseleave)="onMouseLeave()"
+    >
       <header class="stream-overlay-header">
         <span class="stream-overlay-title">{{ headerText() }}</span>
         <div class="stream-overlay-actions">
-          <button
-            mat-icon-button
-            type="button"
-            class="stream-overlay-button"
-            [matTooltip]="'Ativar/Desativar OverLayer'"
-            [attr.aria-label]="'Ativar/Desativar OverLayer'"
-            (click)="toggleOverlay.emit()"
-          >
-            <mat-icon>{{ overlayIcon() }}</mat-icon>
-          </button>
-          <button
-            mat-icon-button
-            type="button"
-            class="stream-overlay-button"
-            [matTooltip]="'Ativar/Desativar som'"
-            [attr.aria-label]="'Ativar/Desativar som'"
-            (click)="toggleMute.emit()"
-          >
-            <mat-icon>{{ muteIcon() }}</mat-icon>
-          </button>
           @if (role() === 'secondary') {
             <button
               mat-icon-button
@@ -73,11 +59,6 @@ import {
       </header>
       <div class="stream-overlay-video">
         <div [id]="containerId" class="stream-overlay-player"></div>
-        <div
-          class="stream-overlay-layer"
-          [class.is-active]="effectiveOverlayActive()"
-          aria-hidden="true"
-        ></div>
       </div>
     </section>
   `,
@@ -139,17 +120,6 @@ import {
           0 18px 60px rgba(6, 8, 20, 0.7),
           0 0 0 1px rgba(47, 111, 235, 0.12);
       }
-
-      .stream-overlay-layer {
-        position: absolute;
-        inset: 0;
-        z-index: 1;
-        pointer-events: none;
-      }
-
-      .stream-overlay-layer.is-active {
-        pointer-events: auto;
-      }
     `,
   ],
 })
@@ -162,35 +132,24 @@ export class StreamOverlayComponent implements AfterViewInit, OnDestroy {
   readonly role = input<'main' | 'secondary'>('secondary');
   /** Effective muted state from the store; null falls back to the role default. */
   readonly muted = input<boolean | null>(null);
-  /** Whether the OverLayer blocks clicks; null falls back to active (FR-006). */
-  readonly overlayActive = input<boolean | null>(null);
   /** Disables "Tornar principal" when the main is offline/held (FR-013/edge case). */
   readonly makePrimaryDisabled = input(false);
 
-  /** Requests toggling the click-blocking OverLayer (FR-006). */
-  readonly toggleOverlay = output<void>();
-  /** Requests toggling the audio of this stream (FR-010). */
-  readonly toggleMute = output<void>();
   /** Requests swapping this secondary into the main slot (FR-012). */
   readonly makePrimary = output<void>();
+  /** Reports the pointer entering this overlay — only relevant for secondaries (FR-010). */
+  readonly focusHover = output<void>();
+  /** Reports the pointer leaving this overlay — only relevant for secondaries (FR-012). */
+  readonly focusLeave = output<void>();
 
   /** Main is unmuted and secondary muted by default (data-model.md §2). */
   readonly effectiveMuted = computed(() => this.muted() ?? this.role() === 'secondary');
-  /** The OverLayer is active (click-blocking) by default (data-model.md §2). */
-  readonly effectiveOverlayActive = computed(() => this.overlayActive() ?? true);
 
-  /** Left-aligned header `Nome, Categoria - Espectadores` (FR-002/FR-003). */
+  /** Left-aligned header `Nome - Espectadores` without the category (FR-002/FR-003). */
   readonly headerText = computed(() => {
     const channel = this.channel();
-    return `${channel.displayName}, ${channel.category ?? '—'} - ${channel.viewerCount ?? '—'}`;
+    return `${channel.displayName} - ${channel.viewerCount ?? '—'}`;
   });
-
-  /** Icon for the OverLayer toggle (active = blocking). */
-  readonly overlayIcon = computed(() =>
-    this.effectiveOverlayActive() ? 'layers' : 'layers_clear',
-  );
-  /** Icon for the mute toggle (volume up/off by state). */
-  readonly muteIcon = computed(() => (this.effectiveMuted() ? 'volume_off' : 'volume_up'));
 
   /** Unique, stable container id consumed by `createTwitchEmbedPlayer`. */
   readonly containerId = `twitch-embed-${StreamOverlayComponent.sequence++}`;
@@ -227,6 +186,20 @@ export class StreamOverlayComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyPlayer();
+  }
+
+  /** Reports pointer entry only for secondary slots (hover over the main is a no-op — FR-010). */
+  onMouseEnter(): void {
+    if (this.role() === 'secondary') {
+      this.focusHover.emit();
+    }
+  }
+
+  /** Reports pointer exit only for secondary slots (mouseout returns focus to the main — FR-012). */
+  onMouseLeave(): void {
+    if (this.role() === 'secondary') {
+      this.focusLeave.emit();
+    }
   }
 
   /** Loads the embed script once, then mounts the player (R7). */
@@ -278,6 +251,10 @@ export class StreamOverlayComponent implements AfterViewInit, OnDestroy {
     this.embed = null;
     this.player = null;
     this.playerReady = false;
+    // Remove o iframe antigo do container antes de re-embedar (FR-014/FR-015).
+    // `Twitch.Embed` não limpa o elemento alvo, então sem isso o player da live
+    // anterior continua visível quando o canal principal é trocado.
+    document.getElementById(this.containerId)?.replaceChildren();
   }
 
   /** Applies muted/quality only after the player signals READY (R4/R7). */

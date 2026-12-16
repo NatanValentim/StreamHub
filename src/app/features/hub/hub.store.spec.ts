@@ -110,6 +110,7 @@ describe('HubStore', () => {
     expect(store.lastError()).toBeNull();
     expect(store.requestSeq()).toBe(0);
     expect(store.lockedMainLogin()).toBeNull();
+    expect(store.activeStreamLogin()).toBeNull();
   });
 
   describe('load()', () => {
@@ -247,6 +248,16 @@ describe('HubStore', () => {
 
       expect(store.mainChannelLogin()).toBe('gaules');
       expect(store.lockedMainLogin()).toBeNull();
+    });
+
+    it('resets the focus to the promoted main and syncs its chat (FR-022/FR-024)', async () => {
+      const store = await loadedStore([liveChannel, secondLiveChannel, thirdLiveChannel]);
+      store.focusStream('gaules');
+
+      store.promote('alanzoka');
+
+      expect(store.activeStreamLogin()).toBeNull();
+      expect(store.activeChatLogin()).toBe('alanzoka');
     });
   });
 
@@ -434,139 +445,141 @@ describe('HubStore', () => {
     });
   });
 
-  describe('chat (FR-022/FR-023/FR-024)', () => {
-    it('points the single chat panel at the main channel after load', async () => {
-      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
+  describe('chat per stream (FR-008/FR-009/FR-024)', () => {
+    async function loadedStore() {
+      followingClient.getFollowing.mockReturnValue(
+        of([liveChannel, secondLiveChannel, thirdLiveChannel]),
+      );
       const store = injectStore();
       await store.load();
+      return store;
+    }
 
-      expect(store.chatChannel()).toEqual(liveChannel);
-      expect(store.chat()?.channelLogin).toBe('shroud');
-      expect(store.chat()?.availability).toBe('available');
-      expect(store.chatError()).toBeNull();
+    it('syncs one chat panel per displayed live stream (FR-008)', async () => {
+      const store = await loadedStore();
+
+      expect(store.displayedLiveChannels().map((c) => c.login)).toEqual([
+        'shroud',
+        'gaules',
+        'alanzoka',
+      ]);
+      expect(store.chatStates().size).toBe(3);
+      expect(store.chatStates().get('shroud')?.availability).toBe('available');
+      expect(store.chatStates().get('gaules')?.availability).toBe('available');
+      expect(store.chatStates().get('alanzoka')?.availability).toBe('available');
+      expect(store.activeChatLogin()).toBe('shroud');
     });
 
-    it('resets the single chat panel on promotion (FR-022/FR-023)', async () => {
-      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
-      const store = injectStore();
-      await store.load();
+    it('follows the focused stream via activeChatLogin (FR-009/FR-012)', async () => {
+      const store = await loadedStore();
 
-      store.promote('gaules');
+      store.focusStream('gaules');
+      expect(store.activeChatLogin()).toBe('gaules');
 
-      expect(store.chatChannel()).toEqual(secondLiveChannel);
-      expect(store.chat()?.channelLogin).toBe('gaules');
-      expect(store.chat()?.loadError).toBeNull();
+      store.resetFocus();
+      expect(store.activeChatLogin()).toBe('shroud');
     });
 
-    it('clears the chat panel when there is no main channel (FR-024)', async () => {
+    it('surfaces a per-stream load error and retries only that stream (FR-025/CE10)', async () => {
+      chatClient.getChatInfo.mockImplementation((login: string) =>
+        login === 'gaules' ? throwError(() => chatLoadError) : of('available'),
+      );
+      const store = await loadedStore();
+
+      expect(store.chatStates().get('gaules')?.loadError).toEqual(chatLoadError);
+      expect(store.chatStates().get('gaules')?.availability).toBe('unavailable');
+      expect(store.chatStates().get('shroud')?.loadError).toBeNull();
+
+      chatClient.getChatInfo.mockReturnValue(of('available'));
+      store.retryChat('gaules');
+
+      expect(store.chatStates().get('gaules')?.loadError).toBeNull();
+      expect(store.chatStates().get('gaules')?.availability).toBe('available');
+    });
+
+    it('clears the chat map when there is no live stream (FR-024)', async () => {
       followingClient.getFollowing.mockReturnValue(of([]));
       const store = injectStore();
       await store.load();
 
-      expect(store.chatChannel()).toBeNull();
-      expect(store.chat()).toBeNull();
-      expect(store.chatAvailability()).toBe('unavailable');
-    });
-
-    it('surfaces a chat load error and clears it on retry (FR-025/CE10)', async () => {
-      followingClient.getFollowing.mockReturnValue(of([liveChannel]));
-      chatClient.getChatInfo.mockReturnValue(throwError(() => chatLoadError));
-      const store = injectStore();
-      await store.load();
-
-      expect(store.chat()?.loadError).toEqual(chatLoadError);
-      expect(store.chatError()).toEqual(chatLoadError);
-      expect(store.chat()?.availability).toBe('unavailable');
-
-      chatClient.getChatInfo.mockReturnValue(of('available'));
-      store.retryChat();
-
-      expect(store.chat()?.loadError).toBeNull();
-      expect(store.chat()?.availability).toBe('available');
+      expect(store.displayedLiveChannels()).toEqual([]);
+      expect(store.chatStates().size).toBe(0);
+      expect(store.activeChatLogin()).toBeNull();
     });
   });
 
-  describe('overlay (FR-006/FR-008/FR-009)', () => {
-    it('is active by default for every channel', () => {
-      const store = injectStore();
-
-      expect(store.overlayActive('shroud')).toBe(true);
-      expect(store.overlayActive('gaules')).toBe(true);
-    });
-
-    it('toggles the OverLayer per login and preserves independence (FR-009)', () => {
-      const store = injectStore();
-
-      store.toggleOverlay('shroud');
-      expect(store.overlayActive('shroud')).toBe(false);
-      expect(store.overlayActive('gaules')).toBe(true);
-
-      store.toggleOverlay('shroud');
-      expect(store.overlayActive('shroud')).toBe(true);
-      expect(store.overlayActive('gaules')).toBe(true);
-    });
-
-    it('exposes the main OverLayer state via mainOverlayActive (FR-006)', async () => {
-      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
-      const store = injectStore();
-      await store.load();
-
-      expect(store.mainOverlayActive()).toBe(true);
-
-      store.toggleOverlay('shroud');
-      expect(store.mainOverlayActive()).toBe(false);
-    });
-  });
-
-  describe('mute (FR-010/FR-011)', () => {
+  describe('mute by focus (FR-010/FR-011/FR-012/FR-018/FR-019)', () => {
     async function loadedStore() {
-      followingClient.getFollowing.mockReturnValue(of([liveChannel, secondLiveChannel]));
+      followingClient.getFollowing.mockReturnValue(
+        of([liveChannel, secondLiveChannel, thirdLiveChannel]),
+      );
       const store = injectStore();
-      await store.load(); // main = shroud, secondary = gaules
+      await store.load(); // main = shroud, secondaries = [gaules, alanzoka]
       return store;
     }
 
-    it('defaults to an unmuted main and muted secondaries (FR-019)', async () => {
+    it('defaults to an unmuted main and muted secondaries (FR-010)', async () => {
       const store = await loadedStore();
 
-      expect(store.effectiveMuted('shroud', 'main')).toBe(false);
-      expect(store.effectiveMuted('gaules', 'secondary')).toBe(true);
+      expect(store.effectiveMuted('shroud')).toBe(false);
+      expect(store.effectiveMuted('gaules')).toBe(true);
+      expect(store.effectiveMuted('alanzoka')).toBe(true);
+      expect(store.mainMuted()).toBe(false);
     });
 
-    it('toggles mute per login and preserves independence (FR-011)', async () => {
+    it('moves the focus to a hovered secondary and back (focusStream/resetFocus)', async () => {
       const store = await loadedStore();
 
-      store.toggleMute('shroud');
-      expect(store.effectiveMuted('shroud', 'main')).toBe(true);
-      expect(store.effectiveMuted('gaules', 'secondary')).toBe(true);
+      store.focusStream('gaules');
+      expect(store.activeStreamLogin()).toBe('gaules');
+      expect(store.activeLogin()).toBe('gaules');
+      expect(store.effectiveMuted('gaules')).toBe(false); // focused → unmuted
+      expect(store.effectiveMuted('shroud')).toBe(true); // not focused → muted
+      expect(store.effectiveMuted('alanzoka')).toBe(true);
 
-      store.toggleMute('gaules');
-      expect(store.effectiveMuted('gaules', 'secondary')).toBe(false);
-      expect(store.effectiveMuted('shroud', 'main')).toBe(true);
-
-      store.toggleMute('shroud');
-      expect(store.effectiveMuted('shroud', 'main')).toBe(false);
+      store.resetFocus();
+      expect(store.activeStreamLogin()).toBeNull();
+      expect(store.activeLogin()).toBe('shroud');
+      expect(store.effectiveMuted('shroud')).toBe(false);
+      expect(store.effectiveMuted('gaules')).toBe(true);
     });
 
-    it('records the override per login so it follows the channel (FR-011)', async () => {
+    it('ignores focus on the main or an unknown login (FR-010)', async () => {
       const store = await loadedStore();
 
-      store.toggleMute('gaules'); // unmute the secondary (override = false)
+      store.focusStream('shroud');
+      expect(store.activeStreamLogin()).toBeNull();
 
-      expect(store.mutedOverrides().get('gaules')).toBe(false);
-      expect(store.effectiveMuted('gaules', 'secondary')).toBe(false);
+      store.focusStream('unknown');
+      expect(store.activeStreamLogin()).toBeNull();
+    });
+
+    it('exposes mutedLogins as the focused-stream complement (US2/FR-004)', async () => {
+      const store = await loadedStore();
+
+      // Default: main unmuted, both secondaries muted.
+      expect(store.mutedLogins()).toEqual(new Set(['gaules', 'alanzoka']));
+
+      store.focusStream('gaules');
+      expect(store.mutedLogins()).toEqual(new Set(['shroud', 'alanzoka']));
+
+      store.resetFocus();
+      expect(store.mutedLogins()).toEqual(new Set(['gaules', 'alanzoka']));
     });
 
     it('exposes the main mute state via mainMuted (FR-011)', async () => {
       const store = await loadedStore();
       expect(store.mainMuted()).toBe(false);
 
-      store.toggleMute('shroud');
+      store.focusStream('gaules');
       expect(store.mainMuted()).toBe(true);
+
+      store.resetFocus();
+      expect(store.mainMuted()).toBe(false);
     });
   });
 
-  describe('swapWithMain (FR-012/FR-013/FR-014/FR-015)', () => {
+  describe('swapWithMain (FR-012/FR-013/FR-014/FR-015/FR-023/FR-024)', () => {
     async function loadedStore() {
       followingClient.getFollowing.mockReturnValue(
         of([liveChannel, secondLiveChannel, thirdLiveChannel]),
@@ -585,7 +598,7 @@ describe('HubStore', () => {
       expect(store.secondaryLogins()).toEqual(['shroud', 'alanzoka']);
     });
 
-    it('preserves the other secondary in place (FR-014)', async () => {
+    it('preserves the other secondary in place (FR-014/FR-023)', async () => {
       const store = await loadedStore();
 
       store.swapWithMain('gaules');
@@ -595,13 +608,16 @@ describe('HubStore', () => {
       expect(store.secondaryLogins()[1]).toBe('alanzoka');
     });
 
-    it('points the chat at the new main (FR-015)', async () => {
+    it('resets the focus and points the chat at the new main (FR-022/FR-024)', async () => {
       const store = await loadedStore();
+      store.focusStream('alanzoka');
+      expect(store.activeStreamLogin()).toBe('alanzoka');
 
       store.swapWithMain('gaules');
 
-      expect(store.chatChannel()?.login).toBe('gaules');
-      expect(store.chat()?.channelLogin).toBe('gaules');
+      expect(store.activeStreamLogin()).toBeNull();
+      expect(store.activeChatLogin()).toBe('gaules');
+      expect(store.chatStates().get('gaules')?.channelLogin).toBe('gaules');
     });
 
     it('is a no-op while the main is offline (FR-013/edge case)', async () => {
@@ -612,16 +628,6 @@ describe('HubStore', () => {
 
       expect(store.mainChannelLogin()).toBe('shroud');
       expect(store.secondaryLogins()).toEqual(['gaules', 'alanzoka']);
-    });
-
-    it('preserves a mute override across the swap (FR-011/FR-014)', async () => {
-      const store = await loadedStore();
-      store.toggleMute('gaules'); // unmute the secondary (override = false)
-
-      store.swapWithMain('gaules');
-
-      expect(store.effectiveMuted('gaules', 'main')).toBe(false);
-      expect(store.effectiveMuted('shroud', 'secondary')).toBe(true);
     });
   });
 });

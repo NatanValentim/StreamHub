@@ -1,118 +1,131 @@
 # Phase 1 — Data Model
 
-**Feature**: Overlay das Streams (Overlay e OverLayer) | **Date**: 2026-12-12
+**Feature**: Overlay das Streams (Overlay e OverLayer) | **Date**: 2026-12-13
 
-Estado de **client + delta de contrato** afetado por esta feature. Nenhuma entidade persistida nova: a
-mudança adiciona `category` ao fluxo de dados existente e introduz **estado de apresentação por canal**
-(mudo/OverLayer) e a operação de troca no `HubStore`.
-
----
-
-## 1. Campo novo: `Channel.category` (FR-002/FR-003)
-
-`src/app/domain/models/channel.ts`:
-
-| Campo | Tipo | Regra |
-|-------|------|-------|
-| `category` | `string \| null` | jogo/categoria da Twitch (`game_name`); `null` quando offline/indisponível |
-
-**Fluxo completo do dado** (R1):
-
-| Camada | Arquivo | Campo |
-|--------|---------|-------|
-| Twitch | `server/src/auth/twitch.client.mjs` → `getStreams` | `gameName` ← `s.game_name` |
-| Service | `server/src/data/following.service.mjs` | `category: stream?.gameName ?? null` |
-| Service | `server/src/data/live.service.mjs` | `category: stream.gameName` (ao vivo) / `null` (offline) |
-| DTO | `product-api.dto.ts` → `ChannelDto`, `LiveStatusDto` | `category?: string \| null` |
-| Mapper | `channel.mapper.ts` → `mapChannelDto`, `mapLiveStatusDto` | `category: dto.category ?? null` (no live-status, `dto.category ?? current?.category ?? null`) |
-| Modelo | `channel.ts`, `live-status.ts` | `category: string \| null` |
-
-**Invariante**: offline/ausente → `null`; o header renderiza "—" (FR-003), nunca string vazia.
+Estado de **client** afetado por esta feature. Nenhuma entidade persistida nova e **nenhuma mudança no
+contrato ProductAPI**: a iteração introduz o estado de **"stream em foco"** (`activeStreamLogin`), muda
+o mudo para ser derivado do foco e transforma o chat de "um painel que segue a principal" em "um chat por
+stream, exibindo o ativo".
 
 ---
 
-## 2. Estado por canal no `HubStore` (FR-008/FR-009/FR-011)
+## 1. Header simplificado (FR-002/FR-003)
 
-Mudo e OverLayer são estado **por canal (login)**, não por posição — sobrevivem à troca e ao refresh
-(R4/R5).
+`Channel` permanece inalterado (incluindo `category`, que deixa de ser exibido). O header passa a
+derivar apenas:
+
+```
+headerText = `${displayName} - ${viewerCount ?? '—'}`
+```
+
+| Campo | Regra |
+|-------|-------|
+| `displayName` | nome de exibição do canal |
+| `viewerCount` | `number \| null`; `null` → "—" (FR-003) |
+
+**Invariante**: o header nunca exibe `category`; espectadores ausentes → "—" (nunca string vazia).
+
+---
+
+## 2. "Stream em foco" e mudo por foco (FR-010/FR-012/FR-018…FR-020)
+
+Novo estado no `HubStore`:
 
 | Estado | Tipo | Default | Semântica |
 |--------|------|---------|-----------|
-| `mutedOverrides` | `Map<login, boolean>` (signal) | vazio | override explícito de mudo; ausência → default por papel |
-| `overlayDisabled` | `Set<login>` (signal) | vazio | logins com OverLayer **desativada** (clicável); ausência → OverLayer ativa |
+| `activeStreamLogin` | `signal<string \| null>` | `null` | login do stream em foco; `null` = a principal está em foco |
+| `mutedOverrides` | `signal<Map<login, boolean>>` | vazio | override manual de mudo (Toggle Mute); ausência → default por foco |
 
 **Derivados**:
 
 ```
-effectiveMuted(login, role) = mutedOverrides[login] ?? (role === 'secondary')  // main sem mudo, secondary muda (default)
-overlayActive(login)        = !overlayDisabled.has(login)                        // default: ativa (bloqueia)
+activeLogin          = activeStreamLogin ?? mainChannelLogin
+effectiveMuted(login) = mutedOverrides.get(login) ?? (login !== activeLogin)
 ```
 
-**Operações** (testáveis no store):
-- `toggleMute(login)` — alterna o `effectiveMuted` do login e grava o override.
-- `toggleOverlay(login)` — adiciona/remove o login em `overlayDisabled`.
-- Ambos são **por sessão** (não persistidos). O `toggleMute` reflete no player via `player.setMuted()`
-  **sem re-embed** (R4/R7); o `toggleOverlay` é puramente CSS (`pointer-events`).
+- **Sem override**: o stream em foco fica desmutado; os demais, mutados (FR-010/FR-012).
+- **Com override**: o override vence (FR-018/FR-019) — um stream mutado manualmente continua mudo mesmo
+  em foco; um desmutado manualmente continua com som fora de foco.
 
-**Justificativa de localização**: o estado precisa seguir o **canal** quando ele muda de slot na troca;
-portanto vive no `HubStore` (fonte única de estado, Constituição II/III), não no componente.
+**Operações** (testáveis no store):
+- `focusStream(login)` — só se `login` é uma secundária em exibição; define `activeStreamLogin = login`
+  (hover). No-op para a principal.
+- `resetFocus()` — define `activeStreamLogin = null` (mouseout → volta à principal).
+- `toggleMute(login)` — `next = !effectiveMuted(login)` e grava o override (como hoje, mas o default
+  passa a ser por foco, não por papel).
+
+**Justificativa de localização**: o mudo de uma stream depende de **qual** stream está em foco (estado
+compartilhado), então vive no `HubStore` (fonte única, Constituição II/III).
 
 ---
 
-## 3. Troca "Tornar Principal" (FR-012/FR-013/FR-014)
+## 3. Chat por stream (FR-008/FR-009/FR-011/FR-013)
 
-Novo método no `HubStore`:
+O chat deixa de ser `ChatState` único e passa a ser por stream:
 
+| Estado | Tipo | Default | Semântica |
+|--------|------|---------|-----------|
+| `chatStates` | `signal<Map<login, ChatState>>` | vazio | availability + loadError por login (todas as streams em exibição) |
+
+**Fluxo**:
+- `syncChats()` — para cada stream em exibição (principal + até duas secundárias), cria/sincroniza a
+  entrada em `chatStates` e dispara `loadChat(login)` (busca `GET /channels/{login}/chat`, reutilizando o
+  endpoint existente — sem mudança de contrato).
+- `loadChat(login)` — atualiza `chatStates[login]` com `availability` ou `loadError`; resultados de uma
+  stream que saiu de exibição são descartados.
+- `retryChat(login)` — refaz a busca daquela stream.
+
+**Derivados para o componente**:
 ```
-swapWithMain(secondaryLogin):
-  guarda: mainChannelLogin é live (senão no-op — principal offline/retida)
-  oldMain = mainChannelLogin
-  mainChannelLogin ← secondaryLogin
-  secondaryLogins ← secondaryLogins com secondaryLogin substituído por oldMain
-  (a outra secundária permanece com o mesmo login e na mesma posição relativa)
-  syncChat()   // chat segue a nova principal (FR-015)
+displayedLiveChannels = [mainChannel, ...secondaryChannels]   // até 3, filtrados (live)
+activeChatLogin       = activeLogin
 ```
 
 **Invariantes**:
-- Não chamar `assignSecondaries` (reordenaria/re-embeddaria a outra secundária → viola FR-014).
-- `track by login` no loop de secundárias preserva o DOM/player (instância do Interactive Frame) da
-  outra secundária.
-- Após a troca, mudo/qualidade seguem o **papel** (novo main sem mudo/default; antigo main vira
-  secundária → 360p e mudo, salvo override explícito do usuário).
-- `lockedMainLogin` (principal offline) bloqueia a troca (botão desabilitado — edge case).
+- Apenas o chat do `activeChatLogin` fica visível; os demais ficam ocultos mas mantidos carregados
+  (FR-008/FR-009).
+- Ao trocar o foco, o chat ativo recebe foco de digitação (FR-011/FR-013).
+- Canais com `availability !== 'available'` não renderizam iframe (empty-state apenas quando ativos).
 
 ---
 
-## 4. `StreamOverlayComponent` (novo) — estado de entrada
+## 4. Troca/promote redefinem o foco (FR-022/FR-024)
+
+`swapWithMain`, `applyLatestPromotion` e `selectInitialMain`/`applyReconciliation` passam a, além do que
+já fazem:
+1. `activeStreamLogin ← null` (foco volta à principal).
+2. `syncChats()` (recarrega a disponibilidade de chat de todas as streams em exibição; o chat visível
+   segue a nova principal — FR-024).
+
+**Invariantes** (mantidas da iteração anterior):
+- `swapWithMain` não chama `assignSecondaries`; usa `track by login` para preservar a outra secundária
+  (FR-023).
+- Mudo/qualidade seguem o foco (novo principal desmutado; demais mutados) salvo override manual.
+
+---
+
+## 5. `StreamOverlayComponent` — estado de entrada/saída
 
 | Item | Contrato |
 |------|----------|
-| `channel` | `Channel` (login, displayName, category, viewerCount, …) |
+| `channel` | `Channel` (login, displayName, viewerCount, …) |
 | `role` | `'main' \| 'secondary'` |
-| `muted` | `boolean` (efetivo, vindo do store) |
+| `muted` | `boolean` (efetivo, vindo de `effectiveMuted(login)`) |
 | `overlayActive` | `boolean` (vindo do store) |
-| outputs | `toggleOverlay`, `toggleMute`, `makePrimary` (só `secondary`) |
+| outputs | `toggleOverlay`, `toggleMute`, `makePrimary` (só `secondary`), `focusHover` (mouseenter), `focusLeave` (mouseleave) |
 
-**Player (Interactive Frame — R7)**:
-- Instância `Twitch.Embed` criada por `channel.login` + `role`, com `autoplay: true`, `muted` inicial
-  por papel (principal `false`, secundária `true`) e `parent` do hostname.
-- O componente guarda a referência do player e aplica mudanças **sem re-embed**:
-  - `muted` → `player.setMuted(muted)` (R4).
-  - qualidade da secundária → `player.setQuality('360p')` (FR-019).
-  - `Twitch.Player.READY` antes de `setMuted`/`setQuality`.
+**Hover**: `focusHover`/`focusLeave` são relevantes apenas para `role === 'secondary'` (R5). O host emite
+mouseenter/mouseleave; o wiring conecta a `focusStream(login)` / `resetFocus()`.
 
-**Derivações internas (sem re-embed indevido — R3)**:
-- `header = displayName + ', ' + (category ?? '—') + ' - ' + (viewerCount ?? '—')`.
-- O player é função **apenas** de `(login, role)` — `viewerCount`/`category`/`displayName` não recriam
-  o player; `muted` muta via `setMuted()` (não recria).
+**Header (FR-002/FR-003)**: `headerText = displayName - (viewerCount ?? '—')`.
 
-**Camada OverLayer**: elemento posicionado sobre a área de vídeo; `pointer-events: auto` quando
-`overlayActive`, `pointer-events: none` quando não; **não** cobre o header.
+**Player (Interactive Frame — R6)**: `autoplay: true`; mudo via `player.setMuted()` sem re-embed
+(FR-020); qualidade 360p nas secundárias; header/`viewerCount` não recriam o player (FR-004).
 
 ---
 
-## 5. Sem mudança em `StreamSlot` / persistência
+## 6. Sem mudança em persistência / contrato HTTP
 
-- `StreamSlot` (domínio derivado) não é consumido pelos componentes atuais; `muted`/`quality` passam a
-  ser derivados do estado por login + `role` descritos acima, sem nova entidade.
 - Nenhuma entidade persistida nova; `server/data` (SQLite) não muda.
+- Nenhuma mudança de contrato ProductAPI: `GET /channels/{login}/chat` é apenas **reutilizado** para
+  todas as streams em exibição (ver [`contracts/product-api.md`](./contracts/product-api.md)).

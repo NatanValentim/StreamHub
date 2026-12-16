@@ -77,29 +77,27 @@ describe('StreamOverlayComponent', () => {
     channel: Channel,
     role: 'main' | 'secondary' = 'main',
     muted: boolean | null = null,
-    overlayActive: boolean | null = null,
   ) {
     const fixture = TestBed.createComponent(StreamOverlayComponent);
     fixture.componentRef.setInput('channel', channel);
     fixture.componentRef.setInput('role', role);
     fixture.componentRef.setInput('muted', muted);
-    fixture.componentRef.setInput('overlayActive', overlayActive);
     fixture.detectChanges();
     return fixture;
   }
 
-  it('renders the left-aligned header with name, category and viewers (FR-002)', () => {
+  it('renders the left-aligned header "Nome - Espectadores" without the category (FR-002)', () => {
     const fixture = create(liveChannel);
 
     const title = fixture.nativeElement.querySelector('.stream-overlay-title');
-    expect(title?.textContent).toBe('Shroud, Just Chatting - 500');
+    expect(title?.textContent).toBe('Shroud - 500');
   });
 
-  it('renders an em dash for unavailable category or viewers (FR-003)', () => {
-    const fixture = create({ ...liveChannel, category: null, viewerCount: null });
+  it('renders an em dash for unavailable viewers (FR-003)', () => {
+    const fixture = create({ ...liveChannel, viewerCount: null });
 
     const title = fixture.nativeElement.querySelector('.stream-overlay-title');
-    expect(title?.textContent).toBe('Shroud, — - —');
+    expect(title?.textContent).toBe('Shroud - —');
   });
 
   it('mounts the Interactive Frame player with autoplay and the channel login (FR-001)', () => {
@@ -114,21 +112,61 @@ describe('StreamOverlayComponent', () => {
     expect(recordedEmbeds[0].options.parent).toBe('localhost');
   });
 
-  it('shows the toggle-overlay and toggle-mute buttons on the main stream (FR-005)', () => {
+  it('applies mute and quality only after Twitch.Player.READY (FR-006/FR-007)', () => {
+    const readyCallbacks: (() => void)[] = [];
+    const setMuted = jest.fn();
+    const setQuality = jest.fn();
+    const getMuted = jest.fn();
+    let recordedOptions: RecordedEmbed['options'] | undefined;
+
+    class DeferredEmbed {
+      player = { setMuted, setQuality, getMuted };
+      constructor(_containerId: string, options: RecordedEmbed['options']) {
+        recordedOptions = options;
+      }
+      getPlayer() {
+        return this.player;
+      }
+      addEventListener(event: string, callback: () => void) {
+        if (event === READY_EVENT) {
+          readyCallbacks.push(callback);
+        }
+      }
+    }
+    (window as { Twitch?: unknown }).Twitch = {
+      Embed: DeferredEmbed,
+      Player: { READY: READY_EVENT },
+    };
+
+    create(liveChannel, 'secondary');
+
+    expect(recordedOptions?.autoplay).toBe(true);
+    // Mute/quality must not be applied before the player signals READY.
+    expect(setMuted).not.toHaveBeenCalled();
+    expect(setQuality).not.toHaveBeenCalled();
+
+    readyCallbacks.forEach((callback) => callback());
+
+    expect(setMuted).toHaveBeenCalledWith(true); // secondary muted by default
+    expect(setQuality).toHaveBeenCalledWith('360p');
+  });
+
+  it('shows no sound control on the main stream (FR-001)', () => {
     const fixture = create(liveChannel);
 
     const buttons = fixture.nativeElement.querySelectorAll('button');
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(0);
   });
 
   it('shows "Tornar principal" only for secondary streams (FR-012)', () => {
     const main = create(liveChannel, 'main');
-    expect(main.nativeElement.querySelectorAll('button')).toHaveLength(2);
+    expect(main.nativeElement.querySelectorAll('button')).toHaveLength(0);
 
     const secondary = create(liveChannel, 'secondary');
     const buttons = secondary.nativeElement.querySelectorAll('button');
-    expect(buttons).toHaveLength(3);
-    expect(buttons[2].getAttribute('aria-label')).toBe('Tornar principal');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].getAttribute('aria-label')).toBe('Tornar principal');
+    expect(buttons[0].querySelector('mat-icon')?.textContent?.trim()).toBe('swap_horiz');
   });
 
   it('does not re-embed the player when header fields change (FR-004)', () => {
@@ -147,6 +185,29 @@ describe('StreamOverlayComponent', () => {
     expect(recordedEmbeds[0].options.channel).toBe('shroud');
   });
 
+  it('re-embeds on login change and removes the previous iframe (FR-004/FR-014)', () => {
+    const fixture = create(liveChannel);
+    const container = fixture.nativeElement.querySelector('.stream-overlay-player') as HTMLElement;
+    // Simula o iframe que o Twitch.Embed anterior injeta no container.
+    const staleFrame = document.createElement('iframe');
+    container.appendChild(staleFrame);
+
+    expect(recordedEmbeds).toHaveLength(1);
+    expect(container.contains(staleFrame)).toBe(true);
+
+    fixture.componentRef.setInput('channel', {
+      ...liveChannel,
+      login: 'gaules',
+      displayName: 'Gaules',
+    });
+    fixture.detectChanges();
+
+    expect(recordedEmbeds).toHaveLength(2);
+    expect(recordedEmbeds[1].options.channel).toBe('gaules');
+    // O iframe antigo deve ter sido removido antes do novo embed.
+    expect(container.contains(staleFrame)).toBe(false);
+  });
+
   it('keeps the main unmuted and mutes secondaries by default (FR-019)', () => {
     create(liveChannel, 'main');
     create(liveChannel, 'secondary');
@@ -156,42 +217,6 @@ describe('StreamOverlayComponent', () => {
     expect(recordedEmbeds[1].options.muted).toBe(true);
     // Secondary requests 360p once ready.
     expect(players[1].setQuality).toHaveBeenCalledWith('360p');
-  });
-
-  it('renders an active click-blocking layer by default (FR-006/FR-007)', () => {
-    const fixture = create(liveChannel);
-
-    const layer = fixture.nativeElement.querySelector('.stream-overlay-layer');
-    expect(layer).not.toBeNull();
-    expect(layer.classList.contains('is-active')).toBe(true);
-  });
-
-  it('releases the click layer when overlayActive is false (FR-008)', () => {
-    const fixture = create(liveChannel, 'main', null, false);
-
-    const layer = fixture.nativeElement.querySelector('.stream-overlay-layer');
-    expect(layer.classList.contains('is-active')).toBe(false);
-  });
-
-  it('covers only the video area, keeping the header outside the layer (FR-007)', () => {
-    const fixture = create(liveChannel);
-
-    const layer = fixture.nativeElement.querySelector('.stream-overlay-layer');
-    const header = fixture.nativeElement.querySelector('.stream-overlay-header');
-
-    expect(layer.parentElement?.classList.contains('stream-overlay-video')).toBe(true);
-    expect(header?.querySelector('.stream-overlay-layer')).toBeNull();
-  });
-
-  it('emits toggleOverlay when the overlay button is clicked (FR-006)', () => {
-    const fixture = create(liveChannel);
-    const spy = jest.fn();
-    const subscription = fixture.componentInstance.toggleOverlay.subscribe(spy);
-
-    (fixture.nativeElement.querySelectorAll('button')[0] as HTMLButtonElement).click();
-
-    expect(spy).toHaveBeenCalledTimes(1);
-    subscription.unsubscribe();
   });
 
   it('applies a mute change via setMuted without re-embedding the player (FR-016)', () => {
@@ -218,7 +243,41 @@ describe('StreamOverlayComponent', () => {
     fixture.componentRef.setInput('makePrimaryDisabled', true);
     fixture.detectChanges();
 
-    const button = fixture.nativeElement.querySelectorAll('button')[2] as HTMLButtonElement;
+    const button = fixture.nativeElement.querySelectorAll('button')[0] as HTMLButtonElement;
     expect(button.disabled).toBe(true);
+  });
+
+  it('emits focusHover/focusLeave on pointer enter/leave for a secondary (FR-010/FR-012)', () => {
+    const fixture = create(liveChannel, 'secondary');
+    const hover = jest.fn();
+    const leave = jest.fn();
+    const hoverSub = fixture.componentInstance.focusHover.subscribe(hover);
+    const leaveSub = fixture.componentInstance.focusLeave.subscribe(leave);
+
+    const host = fixture.nativeElement.querySelector('.stream-overlay') as HTMLElement;
+    host.dispatchEvent(new MouseEvent('mouseenter'));
+    host.dispatchEvent(new MouseEvent('mouseleave'));
+
+    expect(hover).toHaveBeenCalledTimes(1);
+    expect(leave).toHaveBeenCalledTimes(1);
+    hoverSub.unsubscribe();
+    leaveSub.unsubscribe();
+  });
+
+  it('does not emit focusHover/focusLeave for the main stream (FR-010)', () => {
+    const fixture = create(liveChannel, 'main');
+    const hover = jest.fn();
+    const leave = jest.fn();
+    const hoverSub = fixture.componentInstance.focusHover.subscribe(hover);
+    const leaveSub = fixture.componentInstance.focusLeave.subscribe(leave);
+
+    const host = fixture.nativeElement.querySelector('.stream-overlay') as HTMLElement;
+    host.dispatchEvent(new MouseEvent('mouseenter'));
+    host.dispatchEvent(new MouseEvent('mouseleave'));
+
+    expect(hover).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
+    hoverSub.unsubscribe();
+    leaveSub.unsubscribe();
   });
 });

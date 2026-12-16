@@ -1,87 +1,91 @@
 # Implementation Plan: Overlay das Streams (Overlay e OverLayer)
 
-**Branch**: `005-stream-overlay` | **Date**: 2026-12-12 | **Spec**: [spec.md](./spec.md)
+**Branch**: `005-stream-overlay` | **Date**: 2026-12-13 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/005-stream-overlay/spec.md`
 
 ## Summary
 
-Cada stream em exibição — a principal e cada uma das até duas lives secundárias — passa a ser
-envolvida por um **Overlay** que acrescenta: (1) um header à esquerda com `Nome, Categoria -
-Espectadores` (ex.: "Nasa, Just Chatting - 500"), atualizado a cada 2 minutos; (2) à direita, botões
-somente-ícone com hintbox: **Toggle OverLayer** (ativa/desativa a camada que bloqueia cliques na
-stream), **Toggle Mute** (liga/desliga o som) e, apenas nas secundárias, **Tornar Principal** (troca
-de posição com a principal, sem interromper a outra secundária).
+Cada stream em exibição — a principal e cada uma das até duas lives secundárias — vive dentro de um
+**Overlay** com: (1) um header à esquerda com apenas `Nome - Espectadores` (ex.: "Nasa - 356"), sem a
+categoria; (2) reprodução automática assim que o player fica pronto; (3) os três chats **carregados e
+funcionais**, mas com apenas o chat do **stream em foco** visível e com foco de digitação; e (4) os
+controles existentes — Toggle OverLayer, Toggle Mute e, só nas secundárias, "Tornar Principal".
 
 **Abordagem técnica**:
-1. **Dado novo (`Categoria`)** — a Twitch entrega o jogo/categoria no `game_name` do endpoint de
-   streams; hoje esse campo é descartado no `TwitchClient`. A feature o propaga do servidor
-   (`server/src/data`) até o modelo `Channel` do client (`src/app`), tocando contrato, DTOs e mapper.
-2. **Overlay (novo componente)** — `StreamOverlayComponent` encapsula header + player + OverLayer +
-   controles; `main-stream` e `secondary-streams` passam a renderizá-lo. O player usa o **Interactive
-   Frame** da Twitch (`Twitch.Embed`), carregado com `autoplay: true`.
-3. **Estado por stream no `HubStore`** — mudo e OverLayer viram estado **por canal (login)** (sobrevive
-   à troca e ao refresh); a troca "Tornar Principal" vira operação dirigida no store que preserva a
-   outra secundária (FR-014). O mudo é aplicado **sem recarregar o player** via `player.setMuted()`
-   (API JS do Interactive Frame).
+1. **Header simplificado** — o título deixa de exibir `Categoria` (FR-002/FR-003): apenas
+   `displayName - viewerCount`. O campo `category` (já propagado pela iteração anterior) deixa de ser
+   consumido no header; **nenhum delta de backend** é necessário nesta iteração.
+2. **Autoplay** (FR-006/FR-007) — já satisfeito pelo Interactive Frame (`autoplay: true`); a iteração
+   acrescenta verificação/cobertura de que a reprodução inicia ao ficar pronto, sem clique.
+3. **"Stream em foco"** — novo conceito no `HubStore`: um `activeStreamLogin` (default = principal)
+   dirige **áudio e chat**. Hover de uma secundária muda o foco para ela; mouseout devolve para a
+   principal. O mudo deixa de ser por papel e passa a ser por foco:
+   `effectiveMuted(login) = override ?? (login !== activeLogin)` (override manual do "Toggle Mute"
+   continua vencendo).
+4. **Chat multi-stream** — o `LiveChatComponent` deixa de ser "um painel que segue a principal" e passa
+   a renderizar os chats de **todas** as streams em exibição (até 3), mantendo-os carregados, exibindo
+   apenas o do stream em foco e aplicando o foco de digitação nesse chat.
 
-A mudança é majoritariamente frontend (`src/`), com um delta pontual no backend (`server/`) para
-expor `category` no contrato da ProductAPI (Constituição I: front em `src/`, server-side em `server/`).
+A mudança é **100% frontend** (`src/`): nenhuma alteração em `server/` (Constituição I).
 
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x (ES2022); Angular 22 (standalone, signals, control flow);
-Node.js (server-side ESM).
+Node.js (server-side ESM — **sem mudança**).
 
 **Primary Dependencies**: `@angular/core` (standalone, signals, `@for`/`@if`), `@angular/material`
-(`mat-icon-button`, `matTooltip`, `mat-icon`), `@angular/common/http`. Server: `node:http` + client
-Twitch Helix existente. Player via **Twitch Interactive Frame** (script CDN
-`https://player.twitch.tv/js/embed/v1.js`, carregado em runtime — **não** é dependência npm nova).
+(`mat-icon-button`, `matTooltip`, `mat-icon`), `@angular/common/http`. Player via **Twitch Interactive
+Frame** (script CDN `https://player.twitch.tv/js/embed/v1.js`, carregado em runtime). Chat via iframe
+oficial `https://www.twitch.tv/embed/{login}/chat`.
 
 **Storage**: N/A — estado em memória via signals; nenhuma persistência nova (SQLite do servidor
-permanece intocado, só sessão/catálogo já existentes).
+permanece intocado).
 
-**Testing**: Jest — unitário do store (troca/mudo/OverLayer), dos services do servidor (mapeamento de
-`category`), dos mappers/DTOs, e testes de componente do Overlay (header, botões, bloqueio de clique).
+**Testing**: Jest — unitário do `HubStore` (foco/áudio por stream ativo, chat por stream, troca/mudo/
+OverLayer), e testes de componente do `StreamOverlayComponent` (header "Nome - Espectadores", hover) e
+do `LiveChatComponent` (exibe só o ativo, foco no ativo).
 
 **Target Platform**: Navegadores evergreen; desktop-first (resoluções comuns 1366×768 e 1920×1080).
 
 **Project Type**: Aplicação web (SPA Angular + servidor Node/ProductAPI).
 
-**Performance Goals**: header atualizado a cada 2 minutos **sem re-embed** dos players (FR-004); mudo
-alternado **sem recarregar o player** (via `player.setMuted()`); troca "Tornar Principal" refletida de
-imediato **sem interromper a outra secundária** (FR-014); sem recarregamento de página.
+**Performance Goals**: transição de foco (áudio + chat + foco de digitação) refletida em até 1s ao
+hover/mouseout (SC-004/SC-005), **sem recarregar** players nem chats; até 3 players + 3 chats carregados
+simultaneamente sem degradação perceptível; header atualizado a cada 2 minutos sem re-embed (FR-004).
 
-**Constraints**: categoria/espectadores indisponíveis → marcador "—" sem quebrar layout (FR-003);
-estado por stream independente (FR-009/FR-011); OverLayer cobre apenas a área de vídeo, header
-permanece clicável; estados não persistem entre sessões.
+**Constraints**: título apenas `Nome - Espectadores` (FR-002); espectadores indisponíveis → "—" sem
+quebrar layout (FR-003); reprodução automática ao ficar pronto (FR-006/FR-007); apenas o chat do stream
+em foco visível (FR-009/FR-010/FR-012); foco de digitação no chat ativo (FR-011/FR-013); mudo/OverLayer
+independentes por stream (FR-017/FR-019); troca sem interromper a outra secundária (FR-023).
 
-**Scale/Scope**: MVP — 1 componente novo + refactor de 2 componentes + 1 store + delta de contrato
-(`category`) em server/DTO/mapper; sem nova dependência, sem nova entidade persistida.
+**Scale/Scope**: frontend-only — 1 modelo novo (`activeStreamLogin`) + refactor do `HubStore` (chat por
+stream + mudo por foco) + refactor do `LiveChatComponent` (multi-chat) + ajustes em
+`stream-overlay`/`secondary-streams`/`hub.page` (hover e wiring). Sem nova dependência, sem nova
+entidade persistida, sem mudança de contrato HTTP.
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-Constituição vigente: [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md) v1.1.0.
+Constituição vigente: [`.specify/memory/constitution.md`](../../.specify/memory/constitution.md) v1.2.0.
 
 | Princípio | Avaliação | Status |
 |-----------|-----------|--------|
-| **I. Desenvolvimento guiado por requisitos** — código só em `src/` (front) e `server/` (server-side), rastreável a RF | Front em `src/app/features/hub/…` e modelos/mappers em `src/app/domain/…`; delta de `category` em `server/src/data/…`. Cada mudança referencia FR de origem (FR-001…FR-015). | PASS |
-| **II. Arquitetura em camadas** — regra de negócio em serviço, não em componente/client | Troca "Tornar Principal" (FR-012/FR-013), mudo e OverLayer por login (FR-008/FR-011) vivem no `HubStore`; mapeamento de `category` no mapper; componentes permanecem presentation-only. | PASS |
-| **III. Testes como portão** — regra de negócio com teste unitário | Testes Jest para `HubStore` (swap preservando a outra secundária, FR-014; mudo/OverLayer por login), para `following/live.service` e `channel.mapper` (FR-002/FR-004) e para o `StreamOverlayComponent` (header e controles). | PASS |
-| **IV. Disciplina de dependências** — dependência nova exige justificativa | Nenhuma dependência npm nova; reutiliza Angular Material já presente. O Interactive Frame é o SDK de embed da Twitch carregado por script CDN (o projeto já depende de `player.twitch.tv` via iframe hoje) — não entra em `package.json`. | PASS |
+| **I. Desenvolvimento guiado por requisitos** — código só em `src/` (front) e `server/` (server-side), rastreável a RF | Mudança 100% em `src/app/features/hub/…` e `src/app/domain/…`. Nenhum delta em `server/`. Cada mudança referencia FR de origem (FR-002…FR-024). | PASS |
+| **II. Arquitetura em camadas** — regra de negócio em serviço, não em componente | Regra de "stream em foco" (áudio por foco, chat por stream, mudo por foco) vive no `HubStore`; componentes permanecem presentation-only (emitem hover, renderizam estado). | PASS |
+| **III. Testes como portão** — regra de negócio com teste unitário | Testes Jest para `HubStore` (`focusStream`/`resetFocus`/`effectiveMuted` por foco, chat por stream, swap preservando a outra secundária), e testes de componente para header/hover/foco do chat. | PASS |
+| **IV. Disciplina de dependências** — dependência nova exige justificativa | Nenhuma dependência npm nova; reutiliza Angular Material já presente. Player/chat continuam via SDK/iframe oficiais da Twitch carregados em runtime. | PASS |
 | **V. Persistência em SQLite** | **N/A ao escopo**: nenhuma persistência nova; `server/data` (SQLite) não muda. | PASS (escopo) |
-| **VI. Stack padronizada Angular 22 + Node + Jest** | Angular 22 + Node + Jest, sem introdução de outra stack. | PASS |
-| **VII. Convenções/idioma** — nomes em inglês, mensagens em pt-BR, commit `tipo(escopo) [req]` | Nomes de classes/arquivos em inglês; hintbox/tooltips e rótulos em pt-BR ("Ativar/Desativar OverLayer", "Ativar/Desativar som", "Tornar principal"); commits com identificador FR. | PASS |
+| **VI. Stack padronizada Angular 22 + Node + Jest** | Angular 22 + Jest, sem introdução de outra stack. | PASS |
+| **VII. Convenções/idioma** — nomes em inglês, mensagens em pt-BR, commit `tipo(escopo) [req]` | Nomes de classes/arquivos em inglês; hintbox/tooltips e rótulos em pt-BR; commits com identificador FR. | PASS |
 
 **Resultado do gate**: PASS — sem violações; `Complexity Tracking` intencionalmente vazio.
 
-**Re-check pós-design (Fase 1)**: PASS. As decisões de `research.md` (propagar `category` no contrato
-existente sem nova chamada de API; Overlay como componente único reutilizado por main/secondary; mudo e
-OverLayer como estado por login no `HubStore`; mudo via `player.setMuted()` **sem re-embed** — Interactive
-Frame; troca dirigida com `track by login`) mantêm regra de negócio na camada de serviço, não introduzem
-dependência npm nova e permanecem em `src/` + delta em `server/`.
+**Re-check pós-design (Fase 1)**: PASS. As decisões de `research.md` (foco como estado no `HubStore`;
+mudo por foco com override manual vencendo; chat multi-stream mantido carregado via iframes preservados
+no DOM; hover tratado por outputs do Overlay) mantêm regra de negócio na camada de serviço, não
+introduzem dependência npm nova e permanecem 100% em `src/`.
 
 ## Project Structure
 
@@ -91,9 +95,9 @@ dependência npm nova e permanecem em `src/` + delta em `server/`.
 specs/005-stream-overlay/
 ├── plan.md              # Este arquivo
 ├── research.md          # Fase 0 — decisões e justificativas
-├── data-model.md        # Fase 1 — Channel.category, estado por login, troca
+├── data-model.md        # Fase 1 — activeStreamLogin, chat por stream, mudo por foco
 ├── quickstart.md        # Fase 1 — validação end-to-end
-├── contracts/           # Fase 1 — contratos de UI e delta do contrato ProductAPI
+├── contracts/           # Fase 1 — contratos de UI (sem delta de ProductAPI)
 │   ├── ui-contracts.md
 │   └── product-api.md
 └── tasks.md             # Fase 2 — gerado por /speckit-tasks (NÃO aqui)
@@ -101,36 +105,30 @@ specs/005-stream-overlay/
 
 ### Source Code (repository root)
 
-Estrutura **single project (SPA)** + servidor Node. Arquivos tocados por esta feature:
+Estrutura **single project (SPA)**. Arquivos tocados por esta feature (todos em `src/`):
 
 ```text
 src/
 ├── app/
 │   ├── domain/
-│   │   ├── models/channel.ts              # + category: string | null (FR-002)
-│   │   ├── models/live-status.ts          # + category no LiveStatusSnapshot (FR-002)
-│   │   └── mappers/
-│   │       ├── product-api.dto.ts         # + category em ChannelDto/LiveStatusDto (FR-002)
-│   │       └── channel.mapper.ts          # mapeia category (FR-002)
+│   │   └── models/
+│   │       ├── channel.ts              # inalterado (category fica, mas deixa de ser exibido)
+│   │       └── chat-state.ts           # reutilizado por stream (Map<login, ChatState>)
 │   ├── features/hub/
-│   │   ├── hub.page.ts                    # passa estado de mudo/OverLayer e troca ao Overlay
-│   │   ├── hub.store.ts                   # estado por login (mudo/OverLayer) + swap (FR-008/011/012/013/014)
+│   │   ├── hub.page.ts                 # wiring: chatChannels + activeLogin + hover → store
+│   │   ├── hub.store.ts                # NOVO: activeStreamLogin, chatStates (Map), mudo por foco,
+│   │   │                               #   focusStream/resetFocus, syncChats (FR-008…FR-013)
 │   │   ├── stream-overlay/
-│   │   │   └── stream-overlay.component.ts  # NOVO: header + player + OverLayer + botões (FR-001…FR-012)
-│   │   ├── main-stream/main-stream.component.ts       # refactor: usa StreamOverlay (role main)
-│   │   └── secondary-streams/secondary-streams.component.ts # refactor: loop de StreamOverlay (role secondary)
-│   └── shared/util/twitch-embed.ts        # helper Interactive Frame: carrega o script + instancia Twitch.Embed + setMuted()
-
-server/
-├── src/
-│   ├── auth/twitch.client.mjs             # getStreams: + gameName (s.game_name) (FR-002)
-│   ├── data/following.service.mjs         # + category: stream?.gameName ?? null (FR-002)
-│   └── data/live.service.mjs              # + category (stream.gameName / null offline) (FR-002)
+│   │   │   └── stream-overlay.component.ts  # header "Nome - Espectadores" (FR-002) + outputs de hover
+│   │   ├── main-stream/main-stream.component.ts       # repassa hover (no-op) e muted por foco
+│   │   ├── secondary-streams/secondary-streams.component.ts # repassa hover + muted por foco
+│   │   └── live-chat/live-chat.component.ts  # multi-chat: N iframes, exibe/foca o ativo (FR-008…FR-013)
+│   └── shared/util/twitch-embed.ts      # inalterado (chat URL + embed helpers reutilizados)
 ```
 
-**Structure Decision**: mantém a estrutura existente (front `src/`, server `server/`). Nenhuma pasta
-nova além de `stream-overlay/` (componente) e `contracts/` (documentação). Sem novo serviço de backend
-— apenas propaga um campo já retornado pela Twitch (`game_name`) até o client.
+**Structure Decision**: mantém a estrutura existente. Nenhuma pasta nova além das já existentes; o
+`LiveChatComponent` continua ocupando a coluna direita do grid, mas passa a manter **vários** chats
+carregados e a exibir apenas o do stream em foco. Nenhum arquivo novo em `server/`.
 
 ## Complexity Tracking
 

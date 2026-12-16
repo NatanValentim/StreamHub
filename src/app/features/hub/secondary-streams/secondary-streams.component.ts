@@ -4,9 +4,10 @@ import { StreamOverlayComponent } from '../stream-overlay/stream-overlay.compone
 
 /**
  * Up to two secondary live streams rendered below the main player. Every
- * secondary embed is muted and requests 360p (FR-018 / FR-019). The loop uses
- * `track by login` so the untouched secondary keeps its iframe during a swap
- * (FR-014).
+ * secondary embed reflects the focus-based mute from the store and requests
+ * 360p (FR-018 / FR-019 / FR-010). The loop uses `track by login` so the
+ * untouched secondary keeps its iframe during a swap (FR-014/FR-023). Hover is
+ * forwarded so the store can move the "stream in focus" (FR-010/FR-012).
  */
 @Component({
   selector: 'app-secondary-streams',
@@ -19,11 +20,10 @@ import { StreamOverlayComponent } from '../stream-overlay/stream-overlay.compone
           [channel]="channel"
           [role]="'secondary'"
           [muted]="mutedFor(channel)"
-          [overlayActive]="overlayActiveFor(channel)"
           [makePrimaryDisabled]="makePrimaryDisabled()"
-          (toggleOverlay)="toggleOverlay.emit(channel.login)"
-          (toggleMute)="toggleMute.emit(channel.login)"
           (makePrimary)="makePrimary.emit(channel.login)"
+          (focusHover)="focusHover.emit(channel.login)"
+          (focusLeave)="focusLeave.emit()"
         />
       }
     </section>
@@ -47,27 +47,20 @@ import { StreamOverlayComponent } from '../stream-overlay/stream-overlay.compone
 export class SecondaryStreamsComponent {
   /** Live channels to embed, already capped at two by the store (FR-018). */
   readonly channels = input<Channel[]>([]);
-  /** Logins with the OverLayer disabled; absence means active (FR-006). */
-  readonly overlayDisabled = input<ReadonlySet<string>>(new Set());
-  /** Explicit mute overrides per login; absence means muted by default (FR-011). */
-  readonly mutedOverrides = input<ReadonlyMap<string, boolean>>(new Map());
+  /** Logins currently muted after focus + overrides (FR-010/FR-012). */
+  readonly mutedLogins = input<ReadonlySet<string>>(new Set());
   /** Disables "Tornar principal" while the main is offline/held (FR-013/edge case). */
   readonly makePrimaryDisabled = input(false);
 
-  /** Emitted with the login whose OverLayer toggle was requested (FR-006). */
-  readonly toggleOverlay = output<string>();
-  /** Emitted with the login whose mute toggle was requested (FR-010). */
-  readonly toggleMute = output<string>();
   /** Emitted with the login to swap into the main slot (FR-012). */
   readonly makePrimary = output<string>();
+  /** Emitted with the login whose overlay was hovered (FR-010). */
+  readonly focusHover = output<string>();
+  /** Emitted when the pointer leaves a secondary overlay (FR-012). */
+  readonly focusLeave = output<void>();
 
-  /** The OverLayer blocks clicks unless the login is disabled (FR-006/FR-008). */
-  overlayActiveFor(channel: Channel): boolean {
-    return !this.overlayDisabled().has(channel.login);
-  }
-
-  /** A secondary is muted unless the login has an explicit override (FR-011). */
+  /** A secondary is muted unless the store's focus rule unmuted it (FR-010/FR-012). */
   mutedFor(channel: Channel): boolean {
-    return this.mutedOverrides().get(channel.login) ?? true;
+    return this.mutedLogins().has(channel.login);
   }
 }

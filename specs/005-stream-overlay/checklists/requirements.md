@@ -2,6 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-12
+**Last Updated**: 2026-12-13
 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
@@ -32,6 +33,10 @@
 ## Notes
 
 - Todos os itens foram validados com sucesso. A especificação está pronta para `/speckit-clarify` ou `/speckit-plan`.
-- Decisões por padrão razoável registradas em "Assumptions": significado de "Categoria" (categoria/jogo da Twitch), troca por swap em "Tornar Principal", estados padrão de OverLayer (ativa) e de mudo (principal com som, secundárias sem som), e estados por sessão não persistidos.
-- Dependência identificada: a ProductAPI precisa passar a fornecer a "Categoria" da transmissão para o header.
-- Atualização (2026-12-12, complementos): US1 ganhou a atualização periódica das três informações a cada 2 minutos (FR-004, SC-006); US4 ganhou a garantia de que a outra live secundária não é interrompida durante a troca (FR-014, SC-007). Requisitos renumerados de FR-001 a FR-015.
+- Atualização (2026-12-13) — novas/mudanças de requisitos incorporadas:
+  - **Título** (US1): o header passou de "Nome, Categoria - Espectadores" para APENAS "Nome - Espectadores" (ex.: "Nasa - 356"), removendo a categoria (FR-002/FR-003/FR-004).
+  - **Autoplay** (US2): reprodução automática assim que o player fica pronto, para principal (com som) e secundárias (silenciadas) — FR-006/FR-007, SC-002.
+  - **Chat/áudio/foco por hover** (US3): os 3 chats ficam carregados e funcionais; por padrão só o da principal fica visível; mouseover de secundária muta as outras, desmuta a sob o cursor, troca o chat visível e foca a digitação; mouseout reverte para a principal — FR-008 a FR-013, SC-003 a SC-005.
+  - Requisitos renumerados de FR-001 a FR-024 e critérios de SC-001 a SC-010.
+- Decisões por padrão razoável registradas em "Assumptions": a regra de áudio por foco define o fluxo padrão e o "Toggle Mute" é o controle explícito por stream (precedência fina detalhada no planejamento); hover sobre a própria principal não altera o estado; autoplay aplica-se a cada stream respeitando o mudo das secundárias.
+- A dependência anterior de "Categoria" no header foi removida (não é mais exibida).

@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { AppError } from '../../../core/errors/app-error';
 import type { Channel } from '../../../domain/models/channel';
-import type { ChatAvailability } from '../../../domain/models/chat-availability';
+import type { ChatState } from '../../../domain/models/chat-state';
 import { LiveChatComponent } from './live-chat.component';
 
 const liveChannel: Channel = {
@@ -32,17 +32,21 @@ const loadError: AppError = {
   httpStatus: 504,
 };
 
+function availableState(login: string): ChatState {
+  return { channelLogin: login, availability: 'available', loadError: null };
+}
+
 describe('LiveChatComponent', () => {
   function create(
-    channel: Channel | null,
-    availability: ChatAvailability = 'available',
-    error: AppError | null = null,
+    channels: Channel[],
+    activeLogin: string | null,
+    chatStates: Map<string, ChatState> = new Map<string, ChatState>(),
   ) {
     TestBed.configureTestingModule({ imports: [LiveChatComponent] });
     const fixture = TestBed.createComponent(LiveChatComponent);
-    fixture.componentRef.setInput('channel', channel);
-    fixture.componentRef.setInput('availability', availability);
-    fixture.componentRef.setInput('error', error);
+    fixture.componentRef.setInput('channels', channels);
+    fixture.componentRef.setInput('activeLogin', activeLogin);
+    fixture.componentRef.setInput('chatStates', chatStates);
     fixture.detectChanges();
     return fixture;
   }
@@ -51,55 +55,100 @@ describe('LiveChatComponent', () => {
     return (fixture.nativeElement as HTMLElement).textContent ?? '';
   }
 
-  it('renders a single chat iframe for an available channel (FR-021/FR-022)', () => {
-    const fixture = create(liveChannel);
+  it('renders an iframe per available channel (FR-008)', () => {
+    const channels = [liveChannel, otherLiveChannel];
+    const states = new Map<string, ChatState>([
+      ['shroud', availableState('shroud')],
+      ['gaules', availableState('gaules')],
+    ]);
+    const fixture = create(channels, 'shroud', states);
 
     const iframes = fixture.nativeElement.querySelectorAll('iframe');
-    expect(iframes).toHaveLength(1);
+    expect(iframes).toHaveLength(2);
     expect(iframes[0].getAttribute('src')).toContain('twitch.tv');
     expect(iframes[0].getAttribute('src')).toContain('shroud');
-    expect(iframes[0].getAttribute('title')).toContain('shroud');
+    expect(iframes[1].getAttribute('src')).toContain('gaules');
   });
 
-  it('follows the main channel by rebuilding the single iframe on switch (FR-022/FR-023)', () => {
-    const fixture = create(liveChannel);
+  it('shows only the active chat and keeps the others hidden (FR-009)', () => {
+    const channels = [liveChannel, otherLiveChannel];
+    const states = new Map<string, ChatState>([
+      ['shroud', availableState('shroud')],
+      ['gaules', availableState('gaules')],
+    ]);
+    const fixture = create(channels, 'shroud', states);
 
-    fixture.componentRef.setInput('channel', otherLiveChannel);
+    const iframes = Array.from(fixture.nativeElement.querySelectorAll('iframe'));
+    const active = iframes.find((frame) => frame.getAttribute('data-login') === 'shroud')!;
+    const inactive = iframes.find((frame) => frame.getAttribute('data-login') === 'gaules')!;
+    expect(active.classList.contains('is-hidden')).toBe(false);
+    expect(inactive.classList.contains('is-hidden')).toBe(true);
+  });
+
+  it('switches the visible chat when activeLogin changes (FR-009/FR-012)', () => {
+    const channels = [liveChannel, otherLiveChannel];
+    const states = new Map<string, ChatState>([
+      ['shroud', availableState('shroud')],
+      ['gaules', availableState('gaules')],
+    ]);
+    const fixture = create(channels, 'shroud', states);
+
+    fixture.componentRef.setInput('activeLogin', 'gaules');
     fixture.detectChanges();
 
-    const iframes = fixture.nativeElement.querySelectorAll('iframe');
-    expect(iframes).toHaveLength(1);
-    expect(iframes[0].getAttribute('src')).toContain('gaules');
+    const iframes = Array.from(fixture.nativeElement.querySelectorAll('iframe'));
+    const shroud = iframes.find((frame) => frame.getAttribute('data-login') === 'shroud')!;
+    const gaules = iframes.find((frame) => frame.getAttribute('data-login') === 'gaules')!;
+    expect(shroud.classList.contains('is-hidden')).toBe(true);
+    expect(gaules.classList.contains('is-hidden')).toBe(false);
   });
 
-  it('never duplicates the chat panel on a rapid channel switch (FR-023/CE11)', () => {
-    const fixture = create(liveChannel);
+  it('focuses the active chat iframe (FR-011/FR-013)', async () => {
+    const focusSpy = jest.spyOn(HTMLElement.prototype, 'focus').mockImplementation(() => undefined);
+    try {
+      const channels = [liveChannel, otherLiveChannel];
+      const states = new Map<string, ChatState>([
+        ['shroud', availableState('shroud')],
+        ['gaules', availableState('gaules')],
+      ]);
+      const fixture = create(channels, 'shroud', states);
+      await fixture.whenStable();
 
-    fixture.componentRef.setInput('channel', otherLiveChannel);
-    fixture.componentRef.setInput('channel', liveChannel);
-    fixture.componentRef.setInput('channel', otherLiveChannel);
-    fixture.detectChanges();
-
-    expect(fixture.nativeElement.querySelectorAll('iframe')).toHaveLength(1);
+      const iframes = Array.from(fixture.nativeElement.querySelectorAll('iframe'));
+      const active = iframes.find((frame) => frame.getAttribute('data-login') === 'shroud')!;
+      expect(focusSpy).toHaveBeenCalled();
+      expect(focusSpy.mock.instances[0]).toBe(active);
+    } finally {
+      focusSpy.mockRestore();
+    }
   });
 
-  it('renders the empty state when the chat is disabled (FR-024/CE09)', () => {
-    const fixture = create(liveChannel, 'disabled');
+  it('renders the empty state when the active chat is disabled (FR-024/CE09)', () => {
+    const states = new Map<string, ChatState>([
+      ['shroud', { channelLogin: 'shroud', availability: 'disabled', loadError: null }],
+    ]);
+    const fixture = create([liveChannel], 'shroud', states);
 
     expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
     expect(text(fixture)).toContain('Chat indisponível');
     expect(text(fixture)).toContain('desativado');
   });
 
-  it('renders the empty state when the chat is unavailable (FR-024/CE09)', () => {
-    const fixture = create(liveChannel, 'unavailable');
+  it('renders the empty state when the active chat is unavailable (FR-024/CE09)', () => {
+    const states = new Map<string, ChatState>([
+      ['shroud', { channelLogin: 'shroud', availability: 'unavailable', loadError: null }],
+    ]);
+    const fixture = create([liveChannel], 'shroud', states);
 
     expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
     expect(text(fixture)).toContain('Chat indisponível');
   });
 
-  it('renders the error state with a retry action and emits retry (FR-025/CE10)', () => {
-    const fixture = create(liveChannel, 'available', loadError);
+  it('renders the error state with a retry action and emits the login (FR-025/CE10)', () => {
+    const states = new Map<string, ChatState>([
+      ['shroud', { channelLogin: 'shroud', availability: 'unavailable', loadError }],
+    ]);
+    const fixture = create([liveChannel], 'shroud', states);
     const onRetry = jest.fn();
     fixture.componentInstance.retry.subscribe(onRetry);
 
@@ -109,21 +158,13 @@ describe('LiveChatComponent', () => {
     const button = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
     button.click();
 
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onRetry).toHaveBeenCalledWith('shroud');
   });
 
-  it('renders guidance when there is no main channel', () => {
-    const fixture = create(null);
+  it('renders guidance when there are no channels', () => {
+    const fixture = create([], null);
 
     expect(fixture.nativeElement.querySelector('iframe')).toBeNull();
     expect(text(fixture)).toContain('Selecione uma transmissão');
-  });
-
-  it('renders a single full-height chat frame for an available channel (FR-011/FR-012)', () => {
-    const fixture = create(liveChannel);
-
-    const frame = fixture.nativeElement.querySelector('iframe.live-chat-frame');
-    expect(frame).not.toBeNull();
-    expect(fixture.nativeElement.querySelectorAll('iframe')).toHaveLength(1);
   });
 });

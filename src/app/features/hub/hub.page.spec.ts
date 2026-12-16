@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AppError } from '../../core/errors/app-error';
 import type { Channel } from '../../domain/models/channel';
-import type { ChatAvailability } from '../../domain/models/chat-availability';
+import type { ChatState } from '../../domain/models/chat-state';
 import type { TrayState } from '../../domain/models/tray-state';
 import { HubPage } from './hub.page';
 import { HubStore } from './hub.store';
@@ -34,20 +34,18 @@ describe('HubPage (US3 wiring)', () => {
   const refresh = jest.fn();
   const promote = jest.fn();
   const retryChat = jest.fn();
-  const toggleOverlay = jest.fn();
-  const toggleMute = jest.fn();
   const swapWithMain = jest.fn();
+  const focusStream = jest.fn();
+  const resetFocus = jest.fn();
   const mainChannel = signal<Channel | null>(liveChannel);
   const trayChannels = signal<Channel[]>([]);
   const trayState = signal<TrayState>('ready');
   const secondaryChannels = signal<Channel[]>([]);
-  const chatChannel = signal<Channel | null>(liveChannel);
-  const chatAvailability = signal<ChatAvailability>('available');
-  const chatError = signal<AppError | null>(null);
-  const mainOverlayActive = signal(true);
-  const overlayDisabled = signal<ReadonlySet<string>>(new Set());
+  const displayedLiveChannels = signal<Channel[]>([]);
+  const activeChatLogin = signal<string | null>(null);
+  const chatStates = signal<Map<string, ChatState>>(new Map());
   const mainMuted = signal(false);
-  const mutedOverrides = signal<ReadonlyMap<string, boolean>>(new Map());
+  const mutedLogins = signal<ReadonlySet<string>>(new Set());
   const mainIsLive = signal(true);
 
   function create() {
@@ -61,13 +59,11 @@ describe('HubPage (US3 wiring)', () => {
             trayChannels: trayChannels.asReadonly(),
             trayState: trayState.asReadonly(),
             secondaryChannels: secondaryChannels.asReadonly(),
-            chatChannel: chatChannel.asReadonly(),
-            chatAvailability: chatAvailability.asReadonly(),
-            chatError: chatError.asReadonly(),
-            mainOverlayActive: mainOverlayActive.asReadonly(),
-            overlayDisabled: overlayDisabled.asReadonly(),
+            displayedLiveChannels: displayedLiveChannels.asReadonly(),
+            activeChatLogin: activeChatLogin.asReadonly(),
+            chatStates: chatStates.asReadonly(),
             mainMuted: mainMuted.asReadonly(),
-            mutedOverrides: mutedOverrides.asReadonly(),
+            mutedLogins: mutedLogins.asReadonly(),
             mainIsLive: mainIsLive.asReadonly(),
             load,
             startAutoRefresh,
@@ -75,9 +71,9 @@ describe('HubPage (US3 wiring)', () => {
             refresh,
             promote,
             retryChat,
-            toggleOverlay,
-            toggleMute,
             swapWithMain,
+            focusStream,
+            resetFocus,
           },
         },
       ],
@@ -100,20 +96,18 @@ describe('HubPage (US3 wiring)', () => {
     refresh.mockReset();
     promote.mockReset();
     retryChat.mockReset();
-    toggleOverlay.mockReset();
-    toggleMute.mockReset();
     swapWithMain.mockReset();
+    focusStream.mockReset();
+    resetFocus.mockReset();
     mainChannel.set(liveChannel);
     trayChannels.set([]);
     trayState.set('ready');
     secondaryChannels.set([]);
-    chatChannel.set(liveChannel);
-    chatAvailability.set('available');
-    chatError.set(null);
-    mainOverlayActive.set(true);
-    overlayDisabled.set(new Set());
+    displayedLiveChannels.set([]);
+    activeChatLogin.set(null);
+    chatStates.set(new Map());
     mainMuted.set(false);
-    mutedOverrides.set(new Map());
+    mutedLogins.set(new Set());
     mainIsLive.set(true);
   });
 
@@ -200,19 +194,39 @@ describe('HubPage (US3 wiring)', () => {
     expect(fixture.nativeElement.querySelector('app-live-chat')).not.toBeNull();
   });
 
-  it('forwards the chat retry action to the store (FR-025/CE10)', () => {
-    chatError.set({
+  it('forwards the chat retry action with the login (FR-025/CE10)', () => {
+    const loadError: AppError = {
       code: 'UPSTREAM_TIMEOUT',
       message: 'O serviço demorou para responder. Tente novamente.',
       severity: 'error',
       retriable: true,
       httpStatus: 504,
-    });
+    };
+    displayedLiveChannels.set([liveChannel]);
+    activeChatLogin.set('shroud');
+    chatStates.set(
+      new Map([['shroud', { channelLogin: 'shroud', availability: 'unavailable', loadError }]]),
+    );
     const fixture = create();
 
     const button = fixture.nativeElement.querySelector('app-live-chat button') as HTMLButtonElement;
     button.click();
 
-    expect(retryChat).toHaveBeenCalledTimes(1);
+    expect(retryChat).toHaveBeenCalledWith('shroud');
+  });
+
+  it('forwards secondary hover to the store focus rules (FR-010/FR-012)', () => {
+    secondaryChannels.set([liveChannel]);
+    mutedLogins.set(new Set(['shroud']));
+    const fixture = create();
+
+    const section = fixture.nativeElement.querySelector(
+      'app-secondary-streams .stream-overlay',
+    ) as HTMLElement;
+    section.dispatchEvent(new MouseEvent('mouseenter'));
+    section.dispatchEvent(new MouseEvent('mouseleave'));
+
+    expect(focusStream).toHaveBeenCalledWith('shroud');
+    expect(resetFocus).toHaveBeenCalled();
   });
 });

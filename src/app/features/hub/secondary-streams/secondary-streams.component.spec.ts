@@ -25,10 +25,11 @@ const otherLiveChannel: Channel = {
 };
 
 describe('SecondaryStreamsComponent', () => {
-  function create(channels: Channel[]) {
+  function create(channels: Channel[], mutedLogins: ReadonlySet<string> = new Set()) {
     TestBed.configureTestingModule({ imports: [SecondaryStreamsComponent] });
     const fixture = TestBed.createComponent(SecondaryStreamsComponent);
     fixture.componentRef.setInput('channels', channels);
+    fixture.componentRef.setInput('mutedLogins', mutedLogins);
     fixture.detectChanges();
     return fixture;
   }
@@ -45,7 +46,7 @@ describe('SecondaryStreamsComponent', () => {
     const overlays = fixture.nativeElement.querySelectorAll('app-stream-overlay');
     expect(overlays).toHaveLength(2);
     for (const overlay of Array.from(overlays)) {
-      expect(overlay.querySelectorAll('button')).toHaveLength(3);
+      expect(overlay.querySelectorAll('button')).toHaveLength(1);
     }
   });
 
@@ -56,12 +57,33 @@ describe('SecondaryStreamsComponent', () => {
     expect(section?.getAttribute('aria-label')).toBe('Stream — shroud');
   });
 
-  it('defaults a secondary to muted and derives the OverLayer per login (FR-011/FR-006)', () => {
-    const fixture = create([liveChannel]);
+  it('reflects the store muted set (FR-010)', () => {
+    const fixture = create([liveChannel], new Set(['shroud']));
     const instance = fixture.componentInstance;
 
     expect(instance.mutedFor(liveChannel)).toBe(true);
-    expect(instance.overlayActiveFor(liveChannel)).toBe(true);
+  });
+
+  it('reports a secondary as unmuted when it is not in the muted set (FR-010)', () => {
+    const fixture = create([liveChannel]);
+    const instance = fixture.componentInstance;
+
+    expect(instance.mutedFor(liveChannel)).toBe(false);
+  });
+
+  it('forwards focusHover/focusLeave from a secondary overlay (FR-010/FR-012)', () => {
+    const fixture = create([liveChannel, otherLiveChannel]);
+    const hover = jest.fn();
+    const leave = jest.fn();
+    fixture.componentInstance.focusHover.subscribe(hover);
+    fixture.componentInstance.focusLeave.subscribe(leave);
+
+    const sections = fixture.nativeElement.querySelectorAll('app-stream-overlay .stream-overlay');
+    sections[0].dispatchEvent(new MouseEvent('mouseenter'));
+    sections[1].dispatchEvent(new MouseEvent('mouseleave'));
+
+    expect(hover).toHaveBeenCalledWith('shroud');
+    expect(leave).toHaveBeenCalled();
   });
 
   it('renders nothing when there are no secondary channels', () => {
